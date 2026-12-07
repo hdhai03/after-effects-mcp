@@ -68,9 +68,11 @@ export function createApiBackend({ getTools, getSystemPrompt, getSettings }) {
   return {
     id: "api",
     reset() { messages = []; },
+    getState() { return { messages }; },
+    setState(st) { messages = (st && Array.isArray(st.messages)) ? st.messages : []; },
 
     /**
-     * @param {{ content: string, onEvent: (e: any) => void, signal: AbortSignal }} turn
+     * @param {{ content: string | any[], onEvent: (e: any) => void, signal: AbortSignal }} turn — chữ hoặc mảng block (chữ + ảnh)
      */
     async send({ content, onEvent, signal }) {
       const s = getSettings();

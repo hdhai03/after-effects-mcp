@@ -14,7 +14,9 @@ class KeyframeEase { constructor(speed, influence) { this.speed = speed; this.in
 class MarkerValue { constructor(comment) { this.comment = comment; this.duration = 0; this.label = 0; } }
 class Shape { constructor() { this.vertices = []; this.inTangents = []; this.outTangents = []; this.closed = false; } }
 
-const clone = (v) => (Array.isArray(v) ? v.slice() : v);
+// Mảng giá trị phải thuộc cùng "realm" với script chạy trong vm (để `instanceof Array` đúng như trong AE)
+let RealmArray = Array;
+const clone = (v) => (Array.isArray(v) ? RealmArray.from(v, clone) : v);
 
 export class Prop {
   constructor(name, matchName, value, valueType = PropertyValueType.OneD, opts = {}) {
@@ -112,6 +114,20 @@ const FACTORY = {
   "ADBE Text Animator": () => new Group("Animator 1", "ADBE Text Animator", [new Group("Properties", "ADBE Text Animator Properties"), new Group("Selectors", "ADBE Text Selectors", [], true)]),
   "ADBE Text Opacity": () => new Prop("Opacity", "ADBE Text Opacity", 100),
   "ADBE Text Selector": () => new Group("Range Selector 1", "ADBE Text Selector", [new Prop("Start", "ADBE Text Percent Start", 0), new Prop("End", "ADBE Text Percent End", 100)]),
+  "ADBE Text Position 3D": () => new Prop("Position", "ADBE Text Position 3D", [0, 0, 0], PropertyValueType.ThreeD_SPATIAL, { spatial: true }),
+  "ADBE Text Scale 3D": () => new Prop("Scale", "ADBE Text Scale 3D", [100, 100, 100], PropertyValueType.ThreeD),
+  "ADBE Text Blur": () => new Prop("Blur", "ADBE Text Blur", [0, 0], PropertyValueType.TwoD),
+  "ADBE Text Rotation": () => new Prop("Rotation", "ADBE Text Rotation", 0),
+  "ADBE Text Expressible Selector": () => new Group("Expression Selector 1", "ADBE Text Expressible Selector", [new Prop("Based On", "ADBE Text Range Type2", 1), new Prop("Amount", "ADBE Text Expressible Amount", [100, 100, 100], PropertyValueType.ThreeD)]),
+  "ADBE Ramp": () => new Group("Gradient Ramp", "ADBE Ramp", [new Prop("Start of Ramp", "ADBE Ramp-0001", [0, 0], PropertyValueType.TwoD_SPATIAL), new Prop("Start Color", "ADBE Ramp-0002", [0, 0, 0], PropertyValueType.COLOR), new Prop("End of Ramp", "ADBE Ramp-0003", [0, 100], PropertyValueType.TwoD_SPATIAL), new Prop("End Color", "ADBE Ramp-0004", [1, 1, 1], PropertyValueType.COLOR), new Prop("Ramp Shape", "ADBE Ramp-0005", 1)]),
+  "ADBE Vector Group": () => new Group("Group 1", "ADBE Vector Group", [new Group("Contents", "ADBE Vectors Group", [], true)]),
+  "ADBE Vector Shape - Group": () => new Group("Path 1", "ADBE Vector Shape - Group", [new Prop("Path", "ADBE Vector Shape", null, PropertyValueType.SHAPE)]),
+  "ADBE Vector Shape - Rect": () => new Group("Rectangle Path 1", "ADBE Vector Shape - Rect", [new Prop("Size", "ADBE Vector Rect Size", [100, 100], PropertyValueType.TwoD), new Prop("Roundness", "ADBE Vector Rect Roundness", 0)]),
+  "ADBE Vector Graphic - Fill": () => new Group("Fill 1", "ADBE Vector Graphic - Fill", [new Prop("Color", "ADBE Vector Fill Color", [1, 1, 1], PropertyValueType.COLOR)]),
+  "ADBE Vector Graphic - Stroke": () => new Group("Stroke 1", "ADBE Vector Graphic - Stroke", [new Prop("Color", "ADBE Vector Stroke Color", [1, 1, 1], PropertyValueType.COLOR), new Prop("Stroke Width", "ADBE Vector Stroke Width", 2), new Prop("Line Cap", "ADBE Vector Stroke Line Cap", 1), new Prop("Line Join", "ADBE Vector Stroke Line Join", 1)]),
+  "ADBE Vector Filter - Trim": () => new Group("Trim Paths 1", "ADBE Vector Filter - Trim", [new Prop("Start", "ADBE Vector Trim Start", 0), new Prop("End", "ADBE Vector Trim End", 100), new Prop("Offset", "ADBE Vector Trim Offset", 0)]),
+  "ADBE Vector Filter - Repeater": () => new Group("Repeater 1", "ADBE Vector Filter - Repeater", [new Prop("Copies", "ADBE Vector Repeater Copies", 3), new Prop("Offset", "ADBE Vector Repeater Offset", 0), new Group("Transform", "ADBE Vector Repeater Transform", [new Prop("Position", "ADBE Vector Repeater Position", [100, 0], PropertyValueType.TwoD_SPATIAL), new Prop("Scale", "ADBE Vector Repeater Scale", [100, 100], PropertyValueType.TwoD), new Prop("Rotation", "ADBE Vector Repeater Rotation", 0), new Prop("Start Opacity", "ADBE Vector Repeater Opacity 1", 100), new Prop("End Opacity", "ADBE Vector Repeater Opacity 2", 100)])]),
+  "ADBE Vector Filter - RC": () => new Group("Round Corners 1", "ADBE Vector Filter - RC", [new Prop("Radius", "ADBE Vector RoundCorner Radius", 10)]),
 };
 
 export class Layer extends Group {
@@ -139,10 +155,21 @@ export class Layer extends Group {
   get outPoint() { return this._out + this.startTime; }
   set outPoint(v) { this._out = v - this.startTime; }
   get parent() { return null; }
-  sourceRectAtTime() { return { left: -200, top: -100, width: 400, height: 200 }; }
+  sourceRectAtTime() { return this._rect || { left: -200, top: -100, width: 400, height: 200 }; }
   moveBefore(other) { const L = this.comp.layers; L.splice(L.indexOf(this), 1); L.splice(L.indexOf(other), 0, this); }
   remove() { this.comp.layers.splice(this.comp.layers.indexOf(this), 1); }
   setTrackMatte(l, t) { this.trackMatteLayer = l; this.trackMatteType = t; }
+  replaceSource(item) { this.source = item; }
+}
+
+class ShapeLayer extends Layer {
+  constructor(comp, name) {
+    super(comp, name);
+    this.matchName = "ADBE Vector Layer";
+    const root = new Group("Contents", "ADBE Root Vectors Group", [], true);
+    root.parentProperty = this;
+    this.children.splice(1, 0, root);
+  }
 }
 
 // PNG 1x1 hợp lệ, để ae_preview_frame có file đọc được
@@ -159,24 +186,19 @@ class Camera extends Layer {
   }
 }
 
+function* allProps(g) { for (const c of g.children || []) { if (c instanceof Prop) yield c; else yield* allProps(c); } }
+
 export function createAe() {
-  const comp = {
-    name: "Main", width: 1920, height: 1080, frameRate: 30, frameDuration: 1 / 30, duration: 10, time: 0,
-    workAreaStart: 0, workAreaDuration: 10, layers: [],
-    markerProperty: new Prop("Marker", "ADBE Marker", null, PropertyValueType.MARKER),
-    get numLayers() { return this.layers.length; },
-    layer(ref) { return typeof ref === "number" ? this.layers[ref - 1] : this.layers.find((l) => l.name === ref) || null; },
-    get selectedLayers() { return this.layers.filter((l) => l.selected); },
-    selectedProperties: [],
-    openInViewer() {},
-    saveFrameToPng(t, file) { this.savedFrames.push(t); setTimeout(() => fs.writeFileSync(file.fsName, PNG), 5); },
-    savedFrames: [],
-  };
-  comp.layers.addCamera = (name, center) => { const cam = new Camera(comp, name, center); comp.layers.unshift(cam); return cam; };
-  const addLayer = (name, opts) => { const l = new Layer(comp, name, opts); comp.layers.push(l); return l; };
   const commands = [];
+  const items = [];
   const ctx = {
-    app: { project: { activeItem: comp, numItems: 1, item: () => comp }, version: "26.0", executeCommand: (id) => commands.push(id), findMenuCommandId: () => 0 },
+    app: {
+      project: {
+        get activeItem() { return items[0]; }, get numItems() { return items.length; }, item: (i) => items[i - 1],
+        items: { addComp: (name, w, h, par, dur, fps) => makeComp(name, { width: w, height: h, duration: dur, frameRate: fps }) },
+      },
+      version: "26.0", executeCommand: (id) => commands.push(id), findMenuCommandId: () => 0,
+    },
     CompItem: function CompItem() {},
     FootageItem: function FootageItem() {},
     PropertyType, PropertyValueType, KeyframeInterpolationType, KeyframeEase, MarkerValue, Shape,
@@ -186,9 +208,38 @@ export function createAe() {
     $: { global: {} },
     File: class File { constructor(p) { this.fsName = p; } },
   };
-  Object.setPrototypeOf(comp, ctx.CompItem.prototype);
+
+  function makeComp(name, opts = {}) {
+    const c = {
+      name, width: 1920, height: 1080, frameRate: 30, frameDuration: 1 / 30, duration: 10, time: 0,
+      workAreaStart: 0, workAreaDuration: 10, layers: [], ...opts,
+      markerProperty: new Prop("Marker", "ADBE Marker", null, PropertyValueType.MARKER),
+      get numLayers() { return this.layers.length; },
+      layer(ref) { return typeof ref === "number" ? this.layers[ref - 1] : this.layers.find((l) => l.name === ref) || null; },
+      get selectedLayers() { return this.layers.filter((l) => l.selected); },
+      selectedProperties: [],
+      openInViewer() {},
+      saveFrameToPng(t, file) { this.savedFrames.push(t); setTimeout(() => fs.writeFileSync(file.fsName, PNG), 5); },
+      savedFrames: [],
+      remove() { items.splice(items.indexOf(this), 1); },
+      // Nhân bản: dựng lại bằng hàm _build mà test đăng ký (mô phỏng comp.duplicate())
+      duplicate() { const d = makeComp(this.name + " 2", { width: this.width, height: this.height }); d._build = this._build; if (this._build) this._build(d); return d; },
+    };
+    c.layers.addCamera = (n, center) => { const cam = new Camera(c, n, center); c.layers.unshift(cam); return cam; };
+    c.layers.addShape = () => { const l = new ShapeLayer(c, "Shape Layer " + (c.layers.length + 1)); c.layers.unshift(l); return l; };
+    c.layers.addSolid = (color, n, w, h) => { const l = new Layer(c, n); l._rect = { left: 0, top: 0, width: w, height: h }; c.layers.unshift(l); return l; };
+    c.layers.addText = (t) => { const l = new Layer(c, String(t), { text: t }); c.layers.unshift(l); return l; };
+    Object.setPrototypeOf(c, ctx.CompItem.prototype);
+    items.push(c);
+    return c;
+  }
+
+  const comp = makeComp("Main");
+  const addLayer = (name, opts, target = comp) => { const l = new Layer(target, name, opts); if (opts && opts.rect) l._rect = opts.rect; target.layers.push(l); return l; };
   vm.createContext(ctx);
+  RealmArray = vm.runInContext("Array", ctx);
+  for (const c of items) for (const l of c.layers) for (const p of allProps(l)) if (Array.isArray(p.value)) p.value = clone(p.value);
   /** Chạy một đoạn thân JSX như runJsx thật (runtime + bọc lỗi) và trả về kết quả. */
   const runJsx = async (body) => unwrapResult(JSON.parse(vm.runInContext(buildScript(RUNTIME, body, { undoName: null }), ctx)));
-  return { comp, addLayer, runJsx, commands, ctx };
+  return { comp, items, makeComp, addLayer, runJsx, commands, ctx };
 }

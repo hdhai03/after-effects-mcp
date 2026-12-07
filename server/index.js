@@ -5,6 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { buildScript, unwrapResult, checkSyntax } from "./jsx.js";
 import { createTools, filterTools, toolOptionsFromEnv } from "./tools.js";
 import { MOTION_GUIDE } from "./tools-motion.js";
+import { notesForPrompt } from "./userdata.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs";
@@ -34,6 +35,17 @@ function findAeApp() {
   throw new Error("Không tìm thấy Adobe After Effects trong /Applications. Hãy điền tên app trong phần cài đặt của extension.");
 }
 
+// Hộp thoại đang mở trong AE chặn mọi script. Thử đọc tên cửa sổ qua System Events (cần quyền Accessibility;
+// không có quyền thì trả về null, không báo lỗi).
+async function openDialogs(appName) {
+  try {
+    const { stdout } = await run("osascript", ["-e",
+      `tell application "System Events" to tell (first process whose name contains "After Effects") to get name of every window whose subrole is "AXDialog" or subrole is "AXSystemDialog"`], { timeout: 5000 });
+    const t = stdout.trim();
+    return t && t !== "missing value" ? t : null;
+  } catch { return null; }
+}
+
 // ---------- Chạy ExtendScript trong AE ----------
 let counter = 0;
 async function runJsx(body, { undoName = "Claude MCP", timeoutMs } = {}) {
@@ -59,7 +71,9 @@ async function runJsx(body, { undoName = "Claude MCP", timeoutMs } = {}) {
     try {
       await run("osascript", ["-e", osa], { timeout: ms + 10000 });
     } catch (e) {
+      const dialogs = await openDialogs(appName);
       throw new Error(
+        (dialogs ? `After Effects đang mở hộp thoại: ${dialogs}. Đóng hộp thoại rồi thử lại (lệnh vừa rồi có thể sẽ chạy sau khi hộp thoại đóng).\n` : "") +
         `Không gửi được lệnh sang ${appName}: ${e.killed ? `quá thời gian ${Math.round(ms / 1000)}s` : e.stderr || e.message}\n` +
           `Kiểm tra: After Effects đang mở; macOS đã cho phép Claude điều khiển After Effects ` +
           `(System Settings → Privacy & Security → Automation); không có hộp thoại nào đang chặn trong AE.`
@@ -81,7 +95,7 @@ const fail = (e) => ({ isError: true, content: [{ type: "text", text: String(e.m
 const TOOL_OPTIONS_TEXT = toolOptionsFromEnv().readOnly ? " READ-ONLY MODE: only inspection tools are available; do not try to change the project." : "";
 const INSTRUCTIONS = `Controls the Adobe After Effects project that is open on this Mac. Read before you change: ae_describe_comp for an existing comp, ae_get_selection when the user says "this layer". Every tool call is one undo step (ae_undo reverts). Use ae_batch to run several steps as one call and one undo step, and ae_try_change to compare variations before committing.${TOOL_OPTIONS_TEXT} ExtendScript for ae_run_jsx is ES3.
 
-${MOTION_GUIDE}`;
+${MOTION_GUIDE}${(() => { const n = DRY_RUN ? "" : notesForPrompt(); return n ? `\n\nThe user's motion notes (ae_motion_notes; may have changed since this session started):\n${n}` : ""; })()}`;
 const server = new McpServer({ name: "after-effects", version: PKG.version }, { instructions: INSTRUCTIONS });
 const TOOL_OPTIONS = toolOptionsFromEnv();
 for (const t of filterTools(createTools({ runJsx, workDir: WORK, dryRun: DRY_RUN }), TOOL_OPTIONS)) {

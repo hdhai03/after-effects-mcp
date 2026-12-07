@@ -3,7 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { createTools, filterTools } from "../../server/tools.js";
-import { runJsx, getSelection, listLayers, revealLayer } from "./ae.js";
+import { runJsx, getSelection, listLayers, revealLayer, onSlow, isBusy } from "./ae.js";
 import { MentionRegistry, buildUserMessage, selectionRefs, suggestionRefs, baseLabel } from "./mentions.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
 import { startMcpHttpServer } from "./mcp-http.js";
@@ -11,6 +11,10 @@ import { createApiBackend, describeApiError } from "./backends/api.js";
 import { createClaudeCodeBackend } from "./backends/claude-code.js";
 import pkg from "../../package.json";
 import { getLatestRelease, installPanelUpdate, compareVersions, normalizeExtensionPath, openUrl } from "./updater.js";
+import { notesForPrompt, notesPath, readNotes, libraryDir } from "../../server/userdata.js";
+import { saveChat, loadChat, deleteChat } from "./chat-store.js";
+import { readImage, messageContent, filePath, MAX_IMAGES } from "./attachments.js";
+import { execFile } from "child_process";
 
 const VERSION = pkg.version;
 const $ = (id) => document.getElementById(id);
@@ -24,8 +28,15 @@ const saveSettings = () => localStorage.setItem("ae-claude-settings", JSON.strin
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-claude-panel-"));
 const allTools = createTools({ runJsx, workDir });
 const activeTools = () => filterTools(allTools, { readOnly: settings.readOnly, allowRunJsx: settings.allowRunJsx });
-const systemPrompt = () =>
-  SYSTEM_PROMPT + (settings.readOnly ? "\n\nREAD-ONLY MODE: the user turned off editing. Only inspect the project; if asked to change something, explain that read-only mode is on in the panel settings." : "");
+// Ghi chú motion của người dùng được đọc lại mỗi lượt, nên sửa file là có hiệu lực ngay
+const systemPrompt = () => {
+  const notes = notesForPrompt();
+  return (
+    SYSTEM_PROMPT +
+    (notes ? `\n\nThe user's motion notes (from ${notesPath()}; follow them over the defaults):\n${notes}` : "") +
+    (settings.readOnly ? "\n\nREAD-ONLY MODE: the user turned off editing. Only inspect the project; if asked to change something, explain that read-only mode is on in the panel settings." : "")
+  );
+};
 
 // MCP endpoint cho Claude Code: mở lại khi danh sách tool đổi theo cài đặt
 let mcpPromise = null, mcpKey = "";
@@ -78,11 +89,12 @@ function renderMarkdown(src) {
 
 const scrollDown = () => { log.scrollTop = log.scrollHeight; };
 
-function addUserMessage(text) {
+function addUserMessage(text, images = []) {
   log.querySelector(".empty")?.remove();
   const el = document.createElement("div");
   el.className = "msg user";
-  el.innerHTML = highlightMentions(esc(text));
+  el.innerHTML = highlightMentions(esc(text)) +
+    (images.length ? `<div class="thumbs">${images.map((im) => `<img src="data:${im.mediaType};base64,${im.data}" alt="">`).join("")}</div>` : "");
   log.appendChild(el);
   scrollDown();
 }
@@ -200,17 +212,19 @@ function setBusy(b) {
 
 async function send() {
   const text = input.value.trim();
-  if (!text || busy) return;
+  if ((!text && !attachments.length) || busy) return;
+  const images = attachments.splice(0);
+  renderAttachments();
   input.value = "";
   hidePopup();
-  addUserMessage(text);
+  addUserMessage(text, images);
   setBusy(true);
   const view = createAssistantView();
   controller = new AbortController();
   try {
     let selection = lastSelection;
     try { selection = await getSelection(); } catch {}
-    const content = buildUserMessage(text, selection, registry);
+    const content = messageContent(buildUserMessage(text || "(xem ảnh đính kèm)", selection, registry), images);
     await backend().send({
       content,
       signal: controller.signal,
@@ -229,6 +243,7 @@ async function send() {
   } finally {
     setBusy(false);
     controller = null;
+    persistChat();
     refreshSelection();
   }
 }
@@ -336,9 +351,10 @@ function renderSelection(sel) {
 }
 
 async function refreshSelection() {
-  if (busy || document.hidden) return;
+  if (busy || document.hidden || isBusy()) return;
   try {
     lastSelection = await getSelection();
+    switchProject(lastSelection.project);
     renderSelection(lastSelection);
   } catch (e) {
     if (!lastSelKey.startsWith("ERR")) { lastSelKey = "ERR"; selBar.innerHTML = `<span class="label">${esc(e.message || e)}</span>`; }
@@ -369,11 +385,13 @@ for (const f of FIELDS) {
 $("toggle-settings").addEventListener("click", () => { settingsEl.hidden = !settingsEl.hidden; });
 $("close-settings").addEventListener("click", () => { settingsEl.hidden = true; });
 
+const EMPTY_HTML = `<div class="empty"><p><b>Cuộc trò chuyện mới.</b></p><p>Gõ <kbd>@</kbd> để nhắc tới layer hoặc effect. Dán (Cmd+V) hoặc kéo ảnh / video ref vào ô chat.</p></div>`;
 function newChat() {
   if (busy && controller) controller.abort();
   for (const b of Object.values(backends)) b.reset();
   registry.clear();
-  log.innerHTML = `<div class="empty"><p><b>Cuộc trò chuyện mới.</b></p><p>Gõ <kbd>@</kbd> để nhắc tới layer hoặc effect.</p></div>`;
+  log.innerHTML = EMPTY_HTML;
+  if (projectLoaded) deleteChat(currentProject);
 }
 $("new-chat").addEventListener("click", newChat);
 
@@ -436,4 +454,97 @@ $("check-update").addEventListener("click", () => checkForUpdate(true));
 $("version-badge").addEventListener("click", () => { settingsEl.hidden = false; checkForUpdate(true); });
 setTimeout(() => checkForUpdate(false), 3000);
 setInterval(() => checkForUpdate(false), 6 * 3600 * 1000);
+
+// ---------- Lịch sử chat theo project ----------
+let currentProject = null, projectLoaded = false;
+
+function persistChat() {
+  if (!projectLoaded) return;
+  try {
+    saveChat(currentProject, {
+      backend: settings.backend,
+      html: log.innerHTML,
+      mentions: [...registry.map.entries()],
+      state: Object.fromEntries(Object.entries(backends).map(([k, b]) => [k, b.getState()])),
+    });
+  } catch (e) { console.error("Không lưu được lịch sử chat:", e); }
+}
+
+function restoreChat(project) {
+  for (const b of Object.values(backends)) b.reset();
+  registry.clear();
+  const saved = loadChat(project);
+  if (!saved) { log.innerHTML = EMPTY_HTML; return; }
+  for (const [k, st] of Object.entries(saved.state || {})) backends[k] && backends[k].setState(st);
+  for (const [label, ref] of saved.mentions || []) registry.map.set(label, ref);
+  log.innerHTML = saved.html || EMPTY_HTML;
+  log.insertAdjacentHTML("beforeend", `<div class="status restored">— Lịch sử của project này (${esc(new Date(saved.savedAt).toLocaleString())}). Bấm ＋ để bắt đầu mới. —</div>`);
+  scrollDown();
+}
+
+function switchProject(project) {
+  project = project || null;
+  if (projectLoaded && project === currentProject) return;
+  if (busy) return; // đổi khi lượt hiện tại xong
+  if (projectLoaded) persistChat();
+  currentProject = project;
+  projectLoaded = true;
+  restoreChat(project);
+}
+
+// ---------- Ảnh / file đính kèm (dán hoặc kéo thả) ----------
+const attachments = [];
+const attBar = $("attachments");
+
+function renderAttachments() {
+  attBar.hidden = !attachments.length;
+  attBar.innerHTML = attachments
+    .map((im, i) => `<span class="att"><img src="data:${im.mediaType};base64,${im.data}" alt=""><button data-i="${i}" title="Bỏ">×</button></span>`)
+    .join("");
+}
+attBar.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-i]");
+  if (b) { attachments.splice(Number(b.dataset.i), 1); renderAttachments(); }
+});
+
+async function addFiles(files) {
+  for (const f of files) {
+    if (f.type && f.type.startsWith("image/")) {
+      if (attachments.length >= MAX_IMAGES) break;
+      try { attachments.push(await readImage(f)); } catch (e) { console.error(e); }
+    } else {
+      const p = filePath(f);
+      const note = p ? `[Tệp: ${p}]` : `[Tệp ${f.name}: panel không đọc được đường dẫn — hãy gõ đường dẫn đầy đủ]`;
+      input.value = (input.value ? input.value.replace(/\s*$/, " ") : "") + note + " ";
+    }
+  }
+  renderAttachments();
+  input.focus();
+}
+
+input.addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData && e.clipboardData.files ? e.clipboardData.files : [])];
+  if (files.length) { e.preventDefault(); addFiles(files); }
+});
+for (const el of [$("composer"), log]) {
+  el.addEventListener("dragover", (e) => { e.preventDefault(); $("composer").classList.add("drop"); });
+  el.addEventListener("dragleave", () => $("composer").classList.remove("drop"));
+  el.addEventListener("drop", (e) => {
+    e.preventDefault();
+    $("composer").classList.remove("drop");
+    if (e.dataTransfer && e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]);
+  });
+}
+
+// ---------- Báo khi AE không phản hồi (thường do hộp thoại đang mở) ----------
+const aeWait = $("ae-wait");
+onSlow((slow) => { aeWait.hidden = !slow; });
+
+// ---------- Mở ghi chú motion / thư viện ----------
+function openPath(p) {
+  if (process.platform === "win32") execFile("explorer", [p]);
+  else execFile("open", [p]);
+}
+$("open-notes").addEventListener("click", () => { readNotes(); openPath(notesPath()); });
+$("open-library").addEventListener("click", () => { fs.mkdirSync(libraryDir(), { recursive: true }); openPath(libraryDir()); });
 

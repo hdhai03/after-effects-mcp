@@ -44,20 +44,27 @@ Mọi thay đổi Claude làm đều là một bước Undo (Cmd/Ctrl+Z).
 claude mcp add after-effects -- node "$(pwd)/server/index.js"
 ```
 
-## Tool (33)
+## Tool (47)
 | Nhóm | Tool |
 |---|---|
-| **Đọc** | `ae_get_project_info` · `ae_describe_comp` (toàn cảnh comp: layer, effect, animation, marker) · `ae_get_selection` (đang chọn gì trong timeline) · `ae_get_layer_properties` · `ae_get_keyframes` |
-| **Tạo** | `ae_create_comp` · `ae_add_text_layer` · `ae_add_shape_layer` · `ae_add_layer` (solid/null/adjustment/camera/light) · `ae_import_file` · `ae_add_mask` · `ae_add_markers` |
-| **Animate** | `ae_camera_move` (dolly, truck, crane, orbit, shake; tự tạo camera) · `ae_animate` (motion dựng sẵn: fade, slide, rise, pop, scale, rotate, blur, wipe, typewriter — vào/ra, có stagger, easing đã tinh chỉnh) · `ae_set_keyframes` · `ae_edit_keyframes` (xoá, dời, co giãn, đổi easing, đổi giá trị) · `ae_copy_animation` · `ae_set_expression` · `ae_audio_react` · `ae_apply_preset` (.ffx) |
-| **Sửa** | `ae_set_property` · `ae_modify_layer` (kể cả track matte) · `ae_layer_action` (xoá, nhân bản, sắp xếp, nối tiếp, precompose) · `ae_add_effect` · `ae_find_fonts` |
-| **Kiểm tra & xuất** | `ae_preview_frame` (một frame hoặc dải frame để xem chuyển động) · `ae_find_expression_errors` · `ae_undo` · `ae_render` · `ae_save_project` |
-| **Gộp & thử** | `ae_batch` (nhiều lệnh, một bước Undo) · `ae_try_change` (chụp frame trước/sau rồi tự hoàn tác, để so sánh phương án) |
+| **Đọc** | `ae_get_project_info` · `ae_describe_comp` · `ae_get_selection` · `ae_get_layer_properties` · `ae_get_keyframes` |
+| **Tạo** | `ae_create_comp` · `ae_add_text_layer` · `ae_add_shape_layer` · `ae_add_path` (path tự do, vẽ nét) · `ae_add_layer` · `ae_import_file` · `ae_add_mask` · `ae_add_markers` |
+| **Animate** | `ae_animate` (motion dựng sẵn) · `ae_text_animate` (chữ theo ký tự/từ/dòng) · `ae_camera_move` · `ae_set_keyframes` · `ae_edit_keyframes` · `ae_copy_animation` · `ae_set_expression` · `ae_audio_react` · `ae_apply_preset` |
+| **Easing** | tham số `curve` trên các tool keyframe: `easeOutExpo`, `easeInOutCubic`, `easeOutBack`… hoặc `cubic-bezier` [x1,y1,x2,y2] |
+| **Sửa** | `ae_set_property` · `ae_modify_layer` · `ae_layer_action` · `ae_add_effect` · `ae_shape_modifiers` (Trim Paths, Repeater, bo góc) · `ae_gradient` · `ae_find_fonts` |
+| **Học & dùng lại** | `ae_reference_frames` + `ae_compare_reference` (học từ video ref) · `ae_library_save` / `ae_library_list` / `ae_library_apply` (thư viện công thức) · `ae_motion_notes` (ghi chú style của bạn) |
+| **Hàng loạt** | `ae_reframe_comp` (9:16, 1:1, 4:5…) · `ae_data_versions` (nhiều phiên bản từ CSV) · `ae_batch` · `ae_try_change` |
+| **Kiểm tra & xuất** | `ae_self_test` · `ae_preview_frame` · `ae_find_expression_errors` · `ae_undo` · `ae_render` (MP4/MOV/PNG/GIF, chạy nền) · `ae_render_status` · `ae_save_project` |
 | **Tuỳ ý** | `ae_run_jsx` (tắt được) |
 
-MCP server gửi kèm hướng dẫn motion design (thời lượng, easing, stagger) cho Claude; panel dùng cùng hướng dẫn đó.
+## Dữ liệu của bạn: `~/Documents/AE Claude/`
+- `motion-notes.md` — ghi chú motion: style, quy tắc, sở thích. Claude đọc trước khi làm; nói "nhớ là…" để Claude tự ghi thêm. Mở nhanh: ⚙ → **Ghi chú motion của tôi**.
+- `library/` — công thức animation đã lưu (keyframe + easing thật, ghi chú phân tích). Dùng lại ở mọi project và cuộc trò chuyện.
+- `chats/` — lịch sử chat của panel theo từng project.
 
-`propertyPath` nhận tên hiển thị hoặc matchName; có thể bỏ `Transform` (vd `["Opacity"]`), và các group cấp layer (`Transform`, `Effects`, `Masks`, `Text`, `Contents`) chạy được cả trên AE không phải tiếng Anh.
+Học từ video ref: kéo video vào ô chat (hoặc gõ đường dẫn) → "phân tích và làm lại cái này" → Claude tách frame, dựng lại, so sánh với ref, rồi đề nghị lưu thành công thức.
+
+**Gặp lỗi trên máy bạn:** nhắn "chạy self test" và gửi kết quả cho người phát triển.
 
 ## Chế độ chỉ đọc, tắt script tuỳ ý
 - **Claude Desktop:** trong cài đặt extension có *Chế độ chỉ đọc* và *Cho phép chạy ExtendScript tuỳ ý*.
@@ -70,7 +77,7 @@ MCP server gửi kèm hướng dẫn motion design (thời lượng, easing, sta
 - `AE_TIMEOUT_MS` — thời gian chờ mặc định cho mỗi lệnh (120000). `ae_render` có `timeoutMinutes` riêng.
 
 ## Phát triển
-- `npm test` — dry run mọi tool (parse JSX theo chuẩn **ES3**), kiểm tra `manifest.json`; chạy JSX thật của các tool animation trên mô hình AE giả lập (`test/ae-sim.mjs`); test logic panel (mention, MCP endpoint HTTP với client MCP SDK thật, tham số Claude Code).
+- `npm test` — dry run mọi tool (parse JSX theo chuẩn **ES3**), kiểm tra `manifest.json`; chạy JSX thật của các tool trên mô hình AE giả lập (`test/ae-sim.mjs`, `test/motion.mjs`, `test/pro.mjs`); test logic panel (mention, MCP endpoint HTTP với client MCP SDK thật, tham số Claude Code).
 - `npm run test:ui` — build panel rồi chạy trong Chromium với CEP giả và Claude API giả lập: gõ `@`, gửi tin, vòng gọi tool.
 - `npm run test:pack` — build `.mcpb`, giải nén và khởi động server bên trong.
 - `npm run release:build` — build file đính kèm Release vào `dist/release/`; `npm run test:release` kiểm tra script cài và cơ chế tự cập nhật của panel.

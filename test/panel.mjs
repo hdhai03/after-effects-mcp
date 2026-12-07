@@ -13,6 +13,7 @@ import { MentionRegistry, buildUserMessage, selectionRefs, suggestionRefs, leafP
 import { startMcpHttpServer } from "../panel/src/mcp-http.js";
 import { buildClaudeArgs } from "../panel/src/backends/claude-code.js";
 import { toolJsonSchema } from "../panel/src/schema.js";
+import { READ_ONLY_TOOLS } from "../server/tools.js";
 
 const RUNTIME = fs.readFileSync(new URL("../server/runtime.jsx", import.meta.url), "utf8");
 let passed = 0;
@@ -116,7 +117,7 @@ await test("MCP server: AE_MCP_READONLY / AE_MCP_ALLOW_RUN_JSX lọc tool, annot
     return { c, tools };
   };
   let { c, tools } = await connect({ AE_MCP_READONLY: "true" });
-  assert.equal(tools.length, 8);
+  assert.equal(tools.length, READ_ONLY_TOOLS.size);
   assert.ok(tools.every((t) => t.annotations.readOnlyHint === true));
   assert.match(c.getInstructions(), /READ-ONLY MODE/);
   await c.close();

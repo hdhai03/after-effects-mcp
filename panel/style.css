@@ -89,3 +89,16 @@ details.thinking div { white-space: pre-wrap; font-size: 11px; padding: 2px 0 2p
 #update-banner span { flex: 1; }
 #update-banner .err { width: 100%; color: var(--err); font-size: 11px; }
 #settings .update-row { display: flex; align-items: center; gap: 8px; }
+
+#ae-wait { padding: 5px 8px; font-size: 11px; color: #f0c674; background: rgba(240, 198, 116, 0.1); border-bottom: 1px solid #7a6530; }
+#ae-wait[hidden] { display: none; }
+#composer { flex-wrap: wrap; }
+#composer.drop #input { border-color: var(--accent2); background: rgba(45, 140, 235, 0.08); }
+#attachments { width: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+#attachments[hidden] { display: none; }
+#attachments .att { position: relative; }
+#attachments img { height: 48px; border-radius: 3px; border: 1px solid var(--line); display: block; }
+#attachments button { position: absolute; top: -6px; right: -6px; width: 16px; height: 16px; padding: 0; line-height: 14px; border-radius: 8px; font-size: 11px; }
+.msg.user .thumbs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.msg.user .thumbs img { max-height: 90px; max-width: 100%; border-radius: 3px; }
+.status.restored { text-align: center; font-size: 10px; }

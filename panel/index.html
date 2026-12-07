@@ -17,6 +17,7 @@
     </header>
 
     <div id="update-banner" hidden></div>
+    <div id="ae-wait" hidden>After Effects chưa phản hồi — nếu đang có hộp thoại mở trong AE, hãy đóng nó.</div>
 
     <section id="settings" hidden>
       <label>Kết nối
@@ -46,6 +47,10 @@
       <label class="check"><input id="s-readOnly" type="checkbox" /> Chỉ đọc — Claude chỉ xem project, không sửa</label>
       <label class="check"><input id="s-allowRunJsx" type="checkbox" /> Cho phép chạy ExtendScript tuỳ ý (<code>ae_run_jsx</code>)</label>
       <div class="update-row">
+        <button id="open-notes">Ghi chú motion của tôi</button>
+        <button id="open-library">Thư viện công thức</button>
+      </div>
+      <div class="update-row">
         <button id="check-update">Kiểm tra cập nhật</button>
         <span id="update-status" class="hint"></span>
       </div>
@@ -55,7 +60,7 @@
     <main id="log">
       <div class="empty">
         <p><b>Chat với Claude ngay trong After Effects.</b></p>
-        <p>Gõ <kbd>@</kbd> để nhắc tới layer hoặc effect, hoặc chọn chúng trong timeline rồi bấm vào thẻ bên dưới.</p>
+        <p>Gõ <kbd>@</kbd> để nhắc tới layer hoặc effect, hoặc chọn chúng trong timeline rồi bấm vào thẻ bên dưới. Dán (Cmd+V) hoặc kéo ảnh, video ref vào ô chat.</p>
       </div>
     </main>
 
@@ -63,7 +68,8 @@
 
     <div id="composer">
       <div id="mention-popup" hidden></div>
-      <textarea id="input" rows="3" placeholder="Nhắn Claude… (@ để nhắc layer/effect · Enter gửi · Shift+Enter xuống dòng)"></textarea>
+      <div id="attachments" hidden></div>
+      <textarea id="input" rows="3" placeholder="Nhắn Claude… (@ nhắc layer/effect · dán/kéo ảnh, video ref · Enter gửi)"></textarea>
       <button id="send" class="primary">Gửi</button>
     </div>
   </div>

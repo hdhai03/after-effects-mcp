@@ -2,15 +2,17 @@
 // Ý tưởng tham khảo từ các MCP motion khác (describe-comp, edit-keyframes, animate/stagger,
 // copy-animation, find-expression-errors, audio-react…); code viết lại cho project này.
 import { z } from "zod";
+import { resolveCurve } from "./easing.js";
 
 const L = (v) => JSON.stringify(v);
 const text = (v) => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
 
 // Đọc comp đang mở + layer/property đang chọn. Dùng chung cho tool ae_get_selection và panel.
 export const SELECTION_JSX = `
-  var a = app.project.activeItem;
-  if (!(a && a instanceof CompItem)) return { comp: null, layers: [], props: [] };
-  var out = { comp: a.name, time: a.time, layers: [], props: [] };
+  var a = app.project.activeItem, proj = null;
+  try { proj = app.project.file ? app.project.file.fsName : null; } catch (e) {}
+  if (!(a && a instanceof CompItem)) return { project: proj, comp: null, layers: [], props: [] };
+  var out = { project: proj, comp: a.name, time: a.time, layers: [], props: [] };
   var sl = a.selectedLayers;
   for (var i = 0; i < sl.length; i++) out.layers.push({ index: sl[i].index, name: sl[i].name, type: sl[i].matchName });
   var sp = a.selectedProperties;
@@ -29,19 +31,24 @@ export const SELECTION_JSX = `
 `;
 
 // Hướng dẫn motion design gửi cho Claude (MCP instructions + system prompt của panel).
-export const MOTION_GUIDE = `Motion design defaults (override when the user asks otherwise):
+export const MOTION_GUIDE = `Motion design defaults (override when the user asks otherwise; the user's own notes from ae_motion_notes win over these):
 - Durations: small UI elements 0.25–0.4s, titles and cards 0.5–0.8s, full-screen moves 0.8–1.2s. Exits ~70% of entrance duration.
-- Easing: never leave keyframes linear for movement. Entrances decelerate (ae_animate does this), exits accelerate; use influence 70–90 for a confident ease.
-- Stagger related elements by 2–4 frames (0.06–0.12s at 30fps) instead of animating them together; letters/words 1–2 frames.
-- Overshoot (pop) only for playful elements; keep corporate motion clean (slide/rise/fade).
-- Offset positions modestly (40–150px), don't fly things in from off-screen unless asked.
-- After animating, check the motion with ae_preview_frame using times/count (several frames across the animation), not just one frame.`;
+- Easing: never leave movement linear. Prefer exact curves via \`curve\` (easeOutExpo / easeOutQuint for confident entrances, easeInOutCubic for moves between two states, easeInCubic for exits, easeOutBack only for playful overshoot).
+- Stagger related elements by 2–4 frames (0.06–0.12s at 30fps); letters 1–2 frames (ae_text_animate by characters), words 2–3 frames.
+- Typography: animate per character/word/line with ae_text_animate rather than moving the whole layer.
+- Offset positions modestly (40–150px); don't fly things in from off-screen unless asked.
+- After animating, check the motion with ae_preview_frame using times/count (several frames across the animation), not just one frame.
+
+Learning and reuse:
+- The user's style notes live in ae_motion_notes; read them before animating for this user, and append a short line when they state a lasting preference ("lần sau luôn…", "nhớ là…").
+- Before building a common motion from scratch, check ae_library_list for a saved recipe and apply it with ae_library_apply.
+- Recreating a reference video: ae_reference_frames (overview, then dense frames around each move) → describe timing, easing, layout, stagger in numbers → build → ae_compare_reference and iterate until it matches → offer to save with ae_library_save, writing the analysis into notes.`;
 
 /**
  * @param {(name: string, description: string, shape: any, handler: (a: any) => Promise<any>) => void} def
- * @param {{ runJsx: Function, compArg: any, layerArg: any, propPathArg: any, vec: any }} h
+ * @param {{ runJsx: Function, compArg: any, layerArg: any, propPathArg: any, vec: any, curveArg: any }} h
  */
-export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, vec }) {
+export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, vec, curveArg }) {
   const layerList = z.array(z.union([z.string(), z.number()])).min(1).describe("tên hoặc index các layer");
   const READ = { undoName: null };
 
@@ -144,7 +151,7 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
   // ---- Sửa keyframe có sẵn ----
   def(
     "ae_edit_keyframes",
-    "Sửa keyframe đã có của một property. action: delete (xoá), shift (dời thời gian `offset` giây), scale (co giãn thời gian theo `factor` quanh `anchorTime`, vd 0.5 = nhanh gấp đôi), ease (đổi easing), setValue (đổi giá trị). Chọn key bằng `keyIndices` (từ ae_get_keyframes) hoặc `timeRange`; bỏ trống = mọi key.",
+    "Sửa keyframe đã có của một property. action: delete (xoá), shift (dời thời gian `offset` giây), scale (co giãn thời gian theo `factor` quanh `anchorTime`, vd 0.5 = nhanh gấp đôi), ease (đổi easing, hoặc `curve` như easeOutExpo / cubic-bezier cho các đoạn giữa key), setValue (đổi giá trị). Chọn key bằng `keyIndices` (từ ae_get_keyframes) hoặc `timeRange`; bỏ trống = mọi key.",
     {
       comp: compArg,
       layer: layerArg,
@@ -157,6 +164,7 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
       anchorTime: z.number().optional().describe("scale: mốc giữ cố định; mặc định key đầu tiên được chọn"),
       easing: z.enum(["linear", "easy", "easeIn", "easeOut", "hold"]).optional(),
       influence: z.number().min(0.1).max(100).default(33.33),
+      curve: curveArg.describe("ease: đường cong cho các đoạn giữa các key liền kề được chọn"),
       value: vec.optional(),
     },
     async (a) =>
@@ -179,8 +187,9 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
   if (act === "delete") {
     for (var d = sel.length - 1; d >= 0; d--) p.removeKey(sel[d]);
   } else if (act === "ease") {
-    var mode = ${L(a.easing || "easy")};
-    for (var e = 0; e < sel.length; e++) __applyEase(p, sel[e], mode, ${a.influence});
+    var mode = ${L(a.easing || "easy")}, curve = ${L(a.curve === undefined ? null : resolveCurve(a.curve))};
+    if (curve) { if (sel.length < 2) throw new Error("curve cần ít nhất 2 key liền kề."); __curveKeys(p, sel, curve); }
+    else for (var e = 0; e < sel.length; e++) __applyEase(p, sel[e], mode, ${a.influence});
   } else if (act === "setValue") {
     for (var v = 0; v < sel.length; v++) p.setValueAtKey(sel[v], toAeValue(p, ${L(a.value ?? null)}));
   } else {
@@ -216,6 +225,7 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
       direction: z.enum(["left", "right", "up", "down"]).default("up").describe("slide/wipe: hướng chuyển động"),
       distance: z.number().positive().optional().describe("px cho slide/rise (mặc định slide 150, rise 60)"),
       style: z.enum(["smooth", "snappy", "gentle"]).default("smooth").describe("độ gắt của easing"),
+      curve: curveArg.describe("đường cong chính xác thay cho style, vd easeOutExpo; mode out nên dùng easeIn…"),
     },
     async (a) =>
       text(
@@ -226,6 +236,7 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
   // Easing: in = giảm tốc khi tới nơi; out = tăng tốc khi rời đi
   var ST = { smooth: [33, 80], snappy: [10, 92], gentle: [50, 60] }[${L(a.style)}];
   var soft = mode === "in" ? ST[0] : ST[1], hard = mode === "in" ? ST[1] : ST[0];
+  var curve = ${L(a.curve === undefined ? null : resolveCurve(a.curve))};
 
   function T(prop) { return findProp(__lay, [prop]); }
   function keys(p, t0, vals, times) {
@@ -236,6 +247,12 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
       vals = rv; times = rt;
     }
     for (var i = 0; i < vals.length; i++) p.setValueAtKey(p.addKey(t0 + times[i] * dur), vals[i]);
+    if (curve) {
+      var ks = [];
+      for (var q = 0; q < vals.length; q++) ks.push(p.nearestKeyIndex(t0 + times[q] * dur));
+      __curveKeys(p, ks, curve);
+      return;
+    }
     for (var k = 0; k < vals.length; k++) {
       var kk = p.nearestKeyIndex(t0 + times[k] * dur);
       if (k === 0) __easeKey(p, kk, soft, soft);
@@ -653,6 +670,7 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
       amount: z.number().optional().describe("px (dolly 400, truck 300, crane 200), độ (orbit 30), biên độ (shake 8)"),
       frequency: z.number().positive().default(3).describe("shake: số lần rung mỗi giây"),
       style: z.enum(["smooth", "snappy", "gentle"]).default("smooth"),
+      curve: curveArg,
       make3D: layerList.optional(),
     },
     async (a) =>
@@ -667,6 +685,7 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
   for (var m = 0; m < r3.length; m++) findLayer(c, r3[m]).threeDLayer = true;
 
   var move = ${L(a.move)}, inf = { smooth: 66, snappy: 85, gentle: 45 }[${L(a.style)}];
+  var curve = ${L(a.curve === undefined ? null : resolveCurve(a.curve))};
   var t0 = ${a.start !== undefined ? a.start : "c.time"};
   var dur = ${a.duration !== undefined ? a.duration : 'move === "shake" ? null : 3'};
   var amt = ${a.amount !== undefined ? a.amount : "{ dolly_in: 400, dolly_out: 400, truck_left: 300, truck_right: 300, crane_up: 200, crane_down: 200, orbit_left: 30, orbit_right: 30, shake: 8 }[move]"};
@@ -677,6 +696,7 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
   function path(p, vals) {
     var n = vals.length;
     for (var k = 0; k < n; k++) p.setValueAtKey(p.addKey(t0 + dur * k / (n - 1)), vals[k]);
+    if (curve && n === 2) { __curveKeys(p, [p.nearestKeyIndex(t0), p.nearestKeyIndex(t0 + dur)], curve); return; }
     for (var j = 0; j < n; j++) {
       var kk = p.nearestKeyIndex(t0 + dur * j / (n - 1));
       if (j === 0 || j === n - 1) __easeKey(p, kk, inf, inf);

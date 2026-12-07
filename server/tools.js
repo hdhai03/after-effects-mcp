@@ -6,6 +6,8 @@ import os from "os";
 import path from "path";
 import { execFile } from "child_process";
 import { addMotionTools } from "./tools-motion.js";
+import { resolveCurve, EASING_NAMES } from "./easing.js";
+import { addProTools, startAerenderJob, convertToGif } from "./tools-pro.js";
 
 const L = (v) => JSON.stringify(v); // nhúng giá trị JS thành literal ExtendScript an toàn
 const expandHome = (p) => p.replace(/^~(?=$|[\\/])/, os.homedir());
@@ -16,10 +18,13 @@ let counter = 0;
 // Tool chỉ đọc (không sửa project): dùng cho chế độ read-only và MCP annotation readOnlyHint.
 export const READ_ONLY_TOOLS = new Set([
   "ae_get_project_info", "ae_get_layer_properties", "ae_preview_frame", "ae_get_selection", "ae_describe_comp",
-  "ae_get_keyframes", "ae_find_expression_errors", "ae_find_fonts",
+  "ae_get_keyframes", "ae_find_expression_errors", "ae_find_fonts", "ae_compare_reference", "ae_library_list", "ae_render_status",
 ]);
 // Không gộp được vào ae_batch / ae_try_change: có xử lý phía Node, hoặc tự quản lý undo.
-const NOT_BATCHABLE = new Set(["ae_preview_frame", "ae_render", "ae_save_project", "ae_undo", "ae_batch", "ae_try_change"]);
+const NOT_BATCHABLE = new Set([
+  "ae_preview_frame", "ae_render", "ae_save_project", "ae_undo", "ae_batch", "ae_try_change", "ae_self_test",
+  "ae_reference_frames", "ae_compare_reference", "ae_library_save", "ae_library_list", "ae_motion_notes", "ae_render_status",
+]);
 
 /** Lọc danh sách tool theo cấu hình: readOnly chỉ giữ tool đọc; allowRunJsx=false bỏ ae_run_jsx. */
 export function filterTools(list, { readOnly = false, allowRunJsx = true } = {}) {
@@ -49,6 +54,10 @@ export function createTools(ctx) {
     .describe("Đường dẫn property từ layer xuống, tên hoặc matchName, vd ['Transform','Position'], ['Opacity'], ['Effects','Gaussian Blur','Blurriness'].");
   const vec = z.union([z.number(), z.array(z.number()), z.string()]).describe("số, mảng số, '#RRGGBB' cho màu, hoặc chuỗi cho Source Text");
   const position = z.array(z.number()).min(2).max(3);
+  const curveArg = z
+    .union([z.enum(EASING_NAMES), z.array(z.number()).length(4)])
+    .optional()
+    .describe("đường cong kiểu graph editor: tên (easeOutExpo, easeInOutCubic, easeOutBack…) hoặc cubic-bezier [x1,y1,x2,y2]; ghi đè easing/influence");
   const JUSTIFY = { left: "ParagraphJustification.LEFT_JUSTIFY", center: "ParagraphJustification.CENTER_JUSTIFY", right: "ParagraphJustification.RIGHT_JUSTIFY" };
   const aeText = (s) => s.replace(/\r\n|\n/g, "\r"); // AE dùng \r để xuống dòng
 
@@ -227,7 +236,7 @@ export function createTools(ctx) {
   // 6. Keyframes
   def(
     "ae_set_keyframes",
-    "Đặt keyframe cho một property. easing: linear | easy (easy ease, F9) | easeIn | easeOut | hold. influence (0.1–100) chỉnh độ mượt, mặc định 33 như F9; tăng lên 70–90 cho kiểu ease mạnh. Màu dùng '#RRGGBB'.",
+    "Đặt keyframe cho một property. easing: linear | easy (easy ease, F9) | easeIn | easeOut | hold. influence (0.1–100) chỉnh độ mượt, mặc định 33 như F9; tăng lên 70–90 cho kiểu ease mạnh. `curve` cho đường cong chính xác giữa các key (easeOutExpo, easeInOutCubic, easeOutBack… hoặc cubic-bezier). Màu dùng '#RRGGBB'.",
     {
       comp: compArg,
       layer: layerArg,
@@ -236,17 +245,23 @@ export function createTools(ctx) {
       easing: z.enum(["linear", "easy", "easeIn", "easeOut", "hold"]).default("easy"),
       influence: z.number().min(0.1).max(100).default(33.33),
       clearExisting: z.boolean().default(false),
+      curve: curveArg,
     },
     (async (a) =>
       text(
         await runJsx(`
     var c = findComp(${L(a.comp)}), l = findLayer(c, ${L(a.layer)});
     var p = findProp(l, ${L(a.propertyPath)});
+    var curve = ${L(a.curve === undefined ? null : resolveCurve(a.curve))};
     if (p.propertyType !== PropertyType.PROPERTY || !p.canVaryOverTime) throw new Error("Property '" + p.name + "' không đặt keyframe được.");
     if (${L(a.clearExisting)}) while (p.numKeys > 0) p.removeKey(1);
     var kfs = ${L(a.keyframes)}, mode = ${L(a.easing)}, inf = ${a.influence};
     for (var i = 0; i < kfs.length; i++) p.setValueAtTime(kfs[i].time, toAeValue(p, kfs[i].value));
-    for (var i = 0; i < kfs.length; i++) __applyEase(p, p.nearestKeyIndex(kfs[i].time), mode, inf);
+    var idx = [];
+    for (var i = 0; i < kfs.length; i++) idx.push(p.nearestKeyIndex(kfs[i].time));
+    idx.sort(function (x, y) { return x - y; });
+    if (curve) __curveKeys(p, idx, curve);
+    else for (var i = 0; i < idx.length; i++) __applyEase(p, idx[i], mode, inf);
     return { property: p.name, numKeys: p.numKeys };
   `)
       )
@@ -562,22 +577,60 @@ export function createTools(ctx) {
   );
 
   // 15. Render queue
+  // Chọn output module template theo định dạng từ danh sách template có trong AE (tên khác nhau giữa các phiên bản)
+  const FORMAT_JSX = `
+    function __pickTemplate(om, fmt) {
+      var t = om.templates, re = { mp4: /H\\.264/i, gif: /H\\.264/i, mov: /^High Quality$/i, mov_alpha: /High Quality with Alpha/i, png_sequence: /PNG/i }[fmt];
+      for (var i = 0; i < t.length; i++) if (re.test(t[i])) return t[i];
+      if (fmt === "mov" || fmt === "mov_alpha") for (var j = 0; j < t.length; j++) if (/Lossless/i.test(t[j]) && (fmt === "mov" || /Alpha/i.test(t[j]))) return t[j];
+      throw new Error("AE không có output module template cho " + fmt + ". Có: " + t.join(", "));
+    }`;
+  const EXT = { mp4: ".mp4", gif: ".mp4", mov: ".mov", mov_alpha: ".mov", png_sequence: "_[#####].png" };
   def(
     "ae_render",
-    "Render comp ra file qua Render Queue (chỉ render comp này, các item khác trong queue được giữ nguyên). outputModuleTemplate có sẵn trong AE, vd 'H.264 - Match Render Settings - 15 Mbps', 'High Quality', 'High Quality with Alpha'. Lệnh chặn AE tới khi render xong.",
+    "Render comp ra file. format: mp4 (H.264), mov (High Quality), mov_alpha (có kênh alpha), png_sequence, gif (render MP4 rồi chuyển bằng ffmpeg — cần cài ffmpeg). Hoặc outputModuleTemplate tuỳ ý. background=true: render nền bằng aerender (AE không bị đứng, cần lưu project trước — tool tự lưu), theo dõi bằng ae_render_status. Mặc định render trong AE và chặn tới khi xong; chỉ render comp này, các item khác trong queue giữ nguyên.",
     {
       comp: compArg,
-      outputPath: z.string().describe("Đường dẫn file đầu ra, vd ~/Movies/out.mp4"),
+      outputPath: z.string().describe("Đường dẫn file đầu ra, vd ~/Movies/out.mp4 (đuôi được chỉnh theo format)"),
+      format: z.enum(["mp4", "mov", "mov_alpha", "png_sequence", "gif"]).optional(),
       outputModuleTemplate: z.string().optional(),
       renderSettingsTemplate: z.string().optional().describe("vd 'Best Settings', 'Draft Settings'"),
       workAreaOnly: z.boolean().default(false).describe("chỉ render work area thay vì cả comp"),
+      background: z.boolean().default(false),
       timeoutMinutes: z.number().positive().default(60),
     },
     (async (a) => {
-      const out = expandHome(a.outputPath);
-      return text(
-        await runJsx(
+      let out = expandHome(a.outputPath);
+      let gif = null;
+      if (a.format) {
+        const base = out.replace(/(_\[#+\])?\.[A-Za-z0-9]+$/, "");
+        if (a.format === "gif") gif = base + ".gif";
+        out = base + EXT[a.format];
+      }
+      if (a.background) {
+        const info = await runJsx(
           `
+    ${FORMAT_JSX}
+    var c = findComp(${L(a.comp)});
+    if (!app.project.file) throw new Error("Render nền cần project đã lưu: gọi ae_save_project với path trước.");
+    app.project.save();
+    var tmpl = ${L(a.outputModuleTemplate || null)};
+    if (!tmpl && ${L(a.format || null)}) { var rq = app.project.renderQueue.items.add(c); tmpl = __pickTemplate(rq.outputModule(1), ${L(a.format || "mp4")}); rq.remove(); }
+    var win = $.os.indexOf("Windows") >= 0;
+    var ae = win ? new File(Folder.appPackage.fsName + "/aerender.exe") : new File(Folder.appPackage.parent.fsName + "/aerender");
+    if (!ae.exists) throw new Error("Không thấy aerender tại " + ae.fsName);
+    var f = new File(${L(out)}); if (!f.parent.exists) f.parent.create();
+    return { project: app.project.file.fsName, aerender: ae.fsName, comp: c.name, template: tmpl, frames: Math.round((${L(a.workAreaOnly)} ? c.workAreaDuration : c.duration) * c.frameRate) };
+  `,
+          { undoName: null }
+        );
+        if (info && info.dryRun) return text(info);
+        const job = startAerenderJob({ aerender: info.aerender, project: info.project, comp: info.comp, output: out, omTemplate: info.template, rsTemplate: a.renderSettingsTemplate, totalFrames: info.frames, gif });
+        return text({ jobId: job.id, status: "running", output: gif || out, note: "Render nền đang chạy. Xem tiến độ bằng ae_render_status." });
+      }
+      const res = await runJsx(
+          `
+    ${FORMAT_JSX}
     var c = findComp(${L(a.comp)});
     var q = app.project.renderQueue, paused = [];
     for (var i = 1; i <= q.numItems; i++) {
@@ -588,7 +641,7 @@ export function createTools(ctx) {
     ${a.renderSettingsTemplate ? `rq.applyTemplate(${L(a.renderSettingsTemplate)});` : ""}
     if (!${L(a.workAreaOnly)}) { rq.timeSpanStart = 0; rq.timeSpanDuration = c.duration; }
     var om = rq.outputModule(1);
-    ${a.outputModuleTemplate ? `om.applyTemplate(${L(a.outputModuleTemplate)});` : ""}
+    ${a.outputModuleTemplate ? `om.applyTemplate(${L(a.outputModuleTemplate)});` : a.format ? `om.applyTemplate(__pickTemplate(om, ${L(a.format)}));` : ""}
     var f = new File(${L(out)});
     if (!f.parent.exists) f.parent.create();
     om.file = f;
@@ -596,11 +649,13 @@ export function createTools(ctx) {
     try { q.render(); } catch (e) { err = e.toString(); }
     for (var j = 0; j < paused.length; j++) { try { paused[j].render = true; } catch (e) {} }
     if (err) throw new Error("Render lỗi: " + err);
-    return { rendered: om.file.fsName, status: rq.status === RenderQueueItemStatus.DONE ? "done" : String(rq.status), elapsedSeconds: rq.elapsedSeconds };
+    return { rendered: om.file.fsName, template: om.name, status: rq.status === RenderQueueItemStatus.DONE ? "done" : String(rq.status), elapsedSeconds: rq.elapsedSeconds };
   `,
           { undoName: "Claude MCP render", timeoutMs: a.timeoutMinutes * 60000 }
-        )
-      );
+        );
+      if (res && res.dryRun) return text(res);
+      if (gif) { res.gif = await convertToGif(res.rendered, gif); }
+      return text(res);
     })
   );
 
@@ -623,7 +678,10 @@ export function createTools(ctx) {
   );
 
   // 17–29. Đọc/sửa animation, motion preset, marker, mask, audio, preset, font, undo
-  addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, vec });
+  addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, vec, curveArg });
+
+  // v1.6: tự kiểm tra, video ref, thư viện, ghi chú, chữ, shape, gradient, khung hình, dữ liệu, render nền
+  addProTools(def, { runJsx, workDir: WORK, dryRun: ctx.dryRun, compArg, layerArg, curveArg });
 
   // 30. Script tuỳ ý
   def(

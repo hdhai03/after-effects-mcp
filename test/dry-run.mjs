@@ -2,8 +2,11 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-dry-data-")); // ae_motion_notes không ghi vào ~/Documents
 
-const t = new StdioClientTransport({ command: "node", args: [new URL("../server/index.js", import.meta.url).pathname], env: { ...process.env, AE_DRY_RUN: "1" } });
+const t = new StdioClientTransport({ command: "node", args: [new URL("../server/index.js", import.meta.url).pathname], env: { ...process.env, AE_DRY_RUN: "1", AE_MCP_DATA_DIR: dataDir } });
 const c = new Client({ name: "t", version: "1" }); await c.connect(t);
 const { tools } = await c.listTools();
 const names = tools.map((x) => x.name);
@@ -72,6 +75,30 @@ const calls = [
  ] }],
  ["ae_batch", { steps: [{ tool: "ae_animate", args: { layers: [1], preset: "fade" } }], stopOnError: false }],
  ["ae_try_change", { steps: [{ tool: "ae_animate", args: { layers: [1], preset: "pop" } }], times: [0.3, 0.6] }],
+ ["ae_self_test", {}],
+ ["ae_reference_frames", { path: "~/Desktop/ref.mp4" }],
+ ["ae_reference_frames", { path: "~/Desktop/ref.mp4", start: 1, end: 2, count: 8 }],
+ ["ae_compare_reference", { count: 3, refOffset: 0.5 }],
+ ["ae_library_save", { name: "Logo Bounce", layers: [1, "Title"], description: "x", tags: ["logo"] }],
+ ["ae_library_list", {}],
+ ["ae_library_apply", { name: "Logo Bounce", layers: [1, 2], stagger: 0.1, timeScale: 1.2 }],
+ ["ae_motion_notes", {}],
+ ...["fade", "rise", "drop", "slide", "scale", "pop", "blur", "rotate"].map((preset) => ["ae_text_animate", { layers: ["Title"], preset }]),
+ ["ae_text_animate", { layers: ["Title"], preset: "rise", by: "words", order: "center", mode: "out", curve: [0.2, 0.8, 0.2, 1] }],
+ ["ae_text_animate", { layers: ["Title"], preset: "fade", by: "lines", order: "random", curve: "easeOutExpo" }],
+ ["ae_add_path", { points: [[100, 100], [400, 300], [700, 120]], smooth: true, drawOn: { duration: 1.2, curve: "easeInOutCubic" } }],
+ ["ae_add_path", { points: [[0, 0], [100, 0], [100, 100]], closed: true, fill: "#f00", stroke: "none" }],
+ ["ae_shape_modifiers", { layer: 1, trimPaths: { drawOn: { duration: 1 } }, repeater: { copies: 5, position: [60, 0], endOpacity: 20 }, roundCorners: { radius: 12 } }],
+ ["ae_gradient", { layer: 1, startColor: "#ff0000", endColor: "#0000ff", type: "radial" }],
+ ["ae_reframe_comp", { formats: ["9:16", "1:1", "4:5"] }],
+ ["ae_data_versions", { rows: [{ ten: "An", mau: "#ff0000" }, { ten: "Bình", mau: "#00ff00" }], nameField: "ten", mapping: { ten: "Name", mau: { layer: "BG", type: "color", propertyPath: ["Effects", "Fill", "Color"] } }, addToRenderQueue: true }],
+ ["ae_render", { outputPath: "~/Movies/x.mp4", format: "mov_alpha" }],
+ ["ae_render", { outputPath: "~/Movies/x.mp4", format: "png_sequence", background: true }],
+ ["ae_render_status", {}],
+ ["ae_set_keyframes", { layer: 1, propertyPath: ["Opacity"], keyframes: [{ time: 0, value: 0 }, { time: 1, value: 100 }], curve: "easeOutExpo" }],
+ ["ae_edit_keyframes", { layer: 1, propertyPath: ["Opacity"], action: "ease", curve: [0.16, 1, 0.3, 1] }],
+ ["ae_animate", { layers: [1], preset: "slide", curve: "easeOutQuint" }],
+ ["ae_camera_move", { move: "dolly_in", curve: "easeInOutSine" }],
  ["ae_run_jsx", { code: "return app.version;" }],
 ];
 

@@ -3,11 +3,26 @@ import RUNTIME from "../../server/runtime.jsx"; // esbuild nạp file này dư�
 import { buildScript, unwrapResult } from "../../server/jsx.js";
 import { SELECTION_JSX } from "../../server/tools-motion.js";
 
+// Hộp thoại đang mở trong AE làm evalScript treo (không gọi lại). Báo cho UI khi một lệnh chạy quá lâu.
+const SLOW_MS = 8000;
+const slowListeners = new Set();
+export function onSlow(fn) { slowListeners.add(fn); return () => slowListeners.delete(fn); }
+let pending = 0;
+export const isBusy = () => pending > 0;
+
 function evalRaw(script) {
   return new Promise((resolve, reject) => {
     const cep = typeof window !== "undefined" && window.__adobe_cep__;
     if (!cep) return reject(new Error("Panel không chạy trong After Effects (không có CEP)."));
-    cep.evalScript(script, resolve);
+    pending++;
+    let slow = false;
+    const timer = setTimeout(() => { slow = true; slowListeners.forEach((f) => f(true)); }, SLOW_MS);
+    cep.evalScript(script, (r) => {
+      clearTimeout(timer);
+      pending--;
+      if (slow) slowListeners.forEach((f) => f(false));
+      resolve(r);
+    });
   });
 }
 

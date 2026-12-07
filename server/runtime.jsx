@@ -296,4 +296,37 @@ function __enumName(enumObj, v) {
   for (var k in enumObj) { try { if (enumObj[k] === v) return k; } catch (e) {} }
   return String(v);
 }
+// Áp đường cong cubic-bezier c = [x1, y1, x2, y2] cho đoạn giữa key k1 và key k2 (k2 = k1 + 1):
+// ease ra của k1 và ease vào của k2, phía còn lại của mỗi key giữ nguyên.
+function __curveSegment(p, k1, k2, c) {
+  var t1 = p.keyTime(k1), t2 = p.keyTime(k2), dt = t2 - t1;
+  if (dt <= 0) return;
+  var v1 = p.keyValue(k1), v2 = p.keyValue(k2), dims = __easeDims(p), diffs = [];
+  if (v1 instanceof Array) {
+    if (dims === 1) { // spatial hoặc màu: một ease theo độ dài quãng đường
+      var sum = 0;
+      for (var i = 0; i < v1.length; i++) sum += (v2[i] - v1[i]) * (v2[i] - v1[i]);
+      diffs = [Math.sqrt(sum)];
+    } else for (var j = 0; j < dims; j++) diffs.push(v2[j] - v1[j]);
+  } else diffs = [v2 - v1];
+  var oi = Math.max(0.1, Math.min(100, c[0] * 100)), ii = Math.max(0.1, Math.min(100, (1 - c[2]) * 100));
+  var os = c[1] / Math.max(c[0], 0.01), is = (1 - c[3]) / Math.max(1 - c[2], 0.01);
+  var outE = [], inE = [];
+  for (var d = 0; d < diffs.length; d++) {
+    var avg = diffs[d] / dt;
+    outE.push(new KeyframeEase(avg * os, oi));
+    inE.push(new KeyframeEase(avg * is, ii));
+  }
+  p.setInterpolationTypeAtKey(k1, p.keyInInterpolationType(k1), KeyframeInterpolationType.BEZIER);
+  p.setInterpolationTypeAtKey(k2, KeyframeInterpolationType.BEZIER, p.keyOutInterpolationType(k2));
+  p.setTemporalEaseAtKey(k1, p.keyInTemporalEase(k1), outE);
+  p.setTemporalEaseAtKey(k2, inE, p.keyOutTemporalEase(k2));
+}
+
+// Áp đường cong cho mọi đoạn liền kề trong danh sách key (đã sắp xếp tăng dần).
+function __curveKeys(p, keys, c) {
+  for (var i = 0; i + 1 < keys.length; i++) {
+    if (keys[i + 1] === keys[i] + 1) __curveSegment(p, keys[i], keys[i + 1], c);
+  }
+}
 // ===== end runtime =====

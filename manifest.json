@@ -2,8 +2,8 @@
   "manifest_version": "0.3",
   "name": "after-effects-mcp",
   "display_name": "After Effects MCP",
-  "version": "1.5.1",
-  "description": "Cho Claude điều khiển Adobe After Effects trên macOS: tạo comp, layer, keyframe, expression, effect, xem trước frame và render.",
+  "version": "1.6.0",
+  "description": "Cho Claude điều khiển Adobe After Effects trên macOS: comp, layer, keyframe với easing chính xác, animate chữ, shape, camera, học từ video ref, thư viện công thức, render.",
   "author": {
     "name": "Hoàng Đức Hải"
   },
@@ -81,7 +81,7 @@
     },
     {
       "name": "ae_render",
-      "description": "Render comp ra file"
+      "description": "Render ra MP4/MOV/PNG/GIF, chạy nền được"
     },
     {
       "name": "ae_save_project",
@@ -150,6 +150,62 @@
     {
       "name": "ae_try_change",
       "description": "Thử thay đổi, xem frame trước/sau rồi hoàn tác"
+    },
+    {
+      "name": "ae_self_test",
+      "description": "Tự kiểm tra tính năng trên AE thật"
+    },
+    {
+      "name": "ae_reference_frames",
+      "description": "Tách frame video ref để phân tích"
+    },
+    {
+      "name": "ae_compare_reference",
+      "description": "So sánh comp với video ref"
+    },
+    {
+      "name": "ae_library_save",
+      "description": "Lưu animation thành công thức"
+    },
+    {
+      "name": "ae_library_list",
+      "description": "Xem thư viện công thức"
+    },
+    {
+      "name": "ae_library_apply",
+      "description": "Áp công thức từ thư viện"
+    },
+    {
+      "name": "ae_motion_notes",
+      "description": "Đọc/ghi ghi chú motion của bạn"
+    },
+    {
+      "name": "ae_text_animate",
+      "description": "Animate chữ theo ký tự/từ/dòng"
+    },
+    {
+      "name": "ae_add_path",
+      "description": "Vẽ path tự do, hiệu ứng vẽ nét"
+    },
+    {
+      "name": "ae_shape_modifiers",
+      "description": "Trim Paths, Repeater, bo góc"
+    },
+    {
+      "name": "ae_gradient",
+      "description": "Tô gradient"
+    },
+    {
+      "name": "ae_reframe_comp",
+      "description": "Đổi khung hình 9:16, 1:1, 4:5…"
+    },
+    {
+      "name": "ae_data_versions",
+      "description": "Tạo nhiều phiên bản từ CSV"
+    },
+    {
+      "name": "ae_render_status",
+      "description": "Tiến độ render nền"
     },
     {
       "name": "ae_run_jsx",

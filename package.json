@@ -1,10 +1,10 @@
 {
   "name": "ae-mcp",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "MCP server và panel chat Claude cho Adobe After Effects",
   "main": "server/index.js",
   "scripts": {
-    "test": "node test/dry-run.mjs && node test/motion.mjs && node test/panel.mjs",
+    "test": "node test/dry-run.mjs && node test/motion.mjs && node test/pro.mjs && node test/panel.mjs",
     "test:ui": "npm run build:panel && node test/panel-ui.mjs",
     "build:panel": "node scripts/build-panel.mjs",
     "install-panel": "npm run build:panel && node scripts/install-panel.mjs",

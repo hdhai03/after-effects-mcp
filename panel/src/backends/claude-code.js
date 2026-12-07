@@ -56,6 +56,7 @@ export function resolveClaudeBinary(configured) {
 export function buildClaudeArgs({ mcpConfigFile, systemPromptFile, sessionId, model, restrictTools = true }) {
   const args = [
     "-p",
+    "--input-format", "stream-json", // tin nhắn gửi qua stdin dạng JSON để kèm được ảnh
     "--output-format", "stream-json",
     "--verbose",
     "--include-partial-messages",
@@ -162,13 +163,15 @@ export function createClaudeCodeBackend({ getSystemPrompt, getSettings, getMcp, 
         if (finished) return resolve({ ok: true });
         resolve({ ok: false, code, stderr });
       });
-      child.stdin.end(content);
+      child.stdin.end(JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n");
     });
   }
 
   return {
     id: "claude-code",
     reset() { sessionId = null; },
+    getState() { return { sessionId }; },
+    setState(st) { sessionId = (st && st.sessionId) || null; },
 
     async send({ content, onEvent, signal }) {
       const s = getSettings();
