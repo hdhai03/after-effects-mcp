@@ -1,6 +1,6 @@
 {
   "name": "ae-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "MCP server điều khiển Adobe After Effects trên macOS",
   "main": "server/index.js",
   "scripts": {
@@ -14,5 +14,8 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^3.25.76"
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "acorn": "^8.19.0"
+  }
 }

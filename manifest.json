@@ -2,31 +2,93 @@
   "manifest_version": "0.3",
   "name": "after-effects-mcp",
   "display_name": "After Effects MCP",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Cho Claude điều khiển Adobe After Effects trên macOS: tạo comp, layer, keyframe, expression, effect, xem trước frame và render.",
-  "author": { "name": "Hoàng Đức Hải" },
+  "author": {
+    "name": "Hoàng Đức Hải"
+  },
   "server": {
     "type": "node",
     "entry_point": "server/index.js",
     "mcp_config": {
       "command": "node",
-      "args": ["${__dirname}/server/index.js"],
-      "env": { "AE_APP_NAME": "${user_config.ae_app_name}" }
+      "args": [
+        "${__dirname}/server/index.js"
+      ],
+      "env": {
+        "AE_APP_NAME": "${user_config.ae_app_name}"
+      }
     }
   },
   "tools": [
-    { "name": "ae_get_project_info", "description": "Xem project, comp và layer đang mở" },
-    { "name": "ae_create_comp", "description": "Tạo composition" },
-    { "name": "ae_add_text_layer", "description": "Thêm text layer" },
-    { "name": "ae_add_shape_layer", "description": "Thêm shape layer" },
-    { "name": "ae_add_layer", "description": "Thêm solid, null, adjustment, camera, light" },
-    { "name": "ae_set_keyframes", "description": "Đặt keyframe có easing" },
-    { "name": "ae_set_expression", "description": "Gán expression" },
-    { "name": "ae_add_effect", "description": "Thêm effect và chỉnh thông số" },
-    { "name": "ae_modify_layer", "description": "Đổi thuộc tính layer" },
-    { "name": "ae_preview_frame", "description": "Render một frame để Claude xem" },
-    { "name": "ae_render", "description": "Render comp ra file" },
-    { "name": "ae_run_jsx", "description": "Chạy ExtendScript tuỳ ý" }
+    {
+      "name": "ae_get_project_info",
+      "description": "Xem project, comp, layer và footage đang mở"
+    },
+    {
+      "name": "ae_create_comp",
+      "description": "Tạo composition"
+    },
+    {
+      "name": "ae_add_text_layer",
+      "description": "Thêm text layer"
+    },
+    {
+      "name": "ae_add_shape_layer",
+      "description": "Thêm shape layer"
+    },
+    {
+      "name": "ae_add_layer",
+      "description": "Thêm solid, null, adjustment, camera, light"
+    },
+    {
+      "name": "ae_set_keyframes",
+      "description": "Đặt keyframe có easing"
+    },
+    {
+      "name": "ae_set_property",
+      "description": "Đặt giá trị tĩnh cho property"
+    },
+    {
+      "name": "ae_get_layer_properties",
+      "description": "Xem cây property, giá trị, keyframe của layer"
+    },
+    {
+      "name": "ae_set_expression",
+      "description": "Gán expression"
+    },
+    {
+      "name": "ae_add_effect",
+      "description": "Thêm effect và chỉnh thông số"
+    },
+    {
+      "name": "ae_modify_layer",
+      "description": "Đổi thuộc tính layer"
+    },
+    {
+      "name": "ae_layer_action",
+      "description": "Xoá, nhân bản, sắp xếp, precompose layer"
+    },
+    {
+      "name": "ae_import_file",
+      "description": "Import ảnh/video/audio vào project và comp"
+    },
+    {
+      "name": "ae_preview_frame",
+      "description": "Render một frame để Claude xem"
+    },
+    {
+      "name": "ae_render",
+      "description": "Render comp ra file"
+    },
+    {
+      "name": "ae_save_project",
+      "description": "Lưu project"
+    },
+    {
+      "name": "ae_run_jsx",
+      "description": "Chạy ExtendScript tuỳ ý"
+    }
   ],
   "user_config": {
     "ae_app_name": {
@@ -37,6 +99,10 @@
       "default": ""
     }
   },
-  "compatibility": { "platforms": ["darwin"] },
+  "compatibility": {
+    "platforms": [
+      "darwin"
+    ]
+  },
   "license": "MIT"
 }

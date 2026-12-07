@@ -7,8 +7,14 @@ function __aeJson(v) {
   if (t === "number") return isFinite(v) ? String(v) : "null";
   if (t === "boolean") return v ? "true" : "false";
   if (t === "string") {
-    return '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
-      .replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t") + '"';
+    var s = v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+      .replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t");
+    // escape các ký tự điều khiển còn lại để JSON.parse phía Node không vỡ
+    return '"' + s.replace(/[\u0000-\u001f\u2028\u2029]/g, function (ch) {
+      var h = ch.charCodeAt(0).toString(16);
+      while (h.length < 4) h = "0" + h;
+      return "\\u" + h;
+    }) + '"';
   }
   if (v instanceof Array) {
     var a = [];
@@ -18,53 +24,172 @@ function __aeJson(v) {
   if (t === "object") {
     var o = [];
     for (var k in v) {
-      if (v.hasOwnProperty(k) && typeof v[k] !== "function") o.push(__aeJson(k) + ":" + __aeJson(v[k]));
+      if (v.hasOwnProperty(k) && typeof v[k] !== "function" && v[k] !== undefined) o.push(__aeJson(k) + ":" + __aeJson(v[k]));
     }
     return "{" + o.join(",") + "}";
   }
-  return '"' + String(v) + '"';
+  return __aeJson(String(v));
+}
+
+function __has(arr, v) {
+  for (var i = 0; i < arr.length; i++) if (arr[i] === v) return true;
+  return false;
 }
 
 function findComp(name) {
   if (!name) {
     if (app.project.activeItem && app.project.activeItem instanceof CompItem) return app.project.activeItem;
-    throw new Error("Không có comp nào đang mở. Hãy truyền tên comp.");
+    throw new Error("Không có comp nào đang mở/được chọn. Hãy truyền tên comp.");
   }
+  var names = [];
   for (var i = 1; i <= app.project.numItems; i++) {
     var it = app.project.item(i);
-    if (it instanceof CompItem && it.name === name) return it;
+    if (it instanceof CompItem) {
+      if (it.name === name) return it;
+      names.push(it.name);
+    }
   }
-  throw new Error("Không tìm thấy comp: " + name);
+  throw new Error("Không tìm thấy comp: " + name + ". Các comp hiện có: " + names.join(", "));
 }
 
 function findLayer(comp, ref) {
-  if (typeof ref === "number") return comp.layer(ref);
+  if (ref === undefined || ref === null || ref === "") throw new Error("Thiếu tên/index layer.");
+  if (typeof ref === "number") {
+    if (ref < 1 || ref > comp.numLayers) throw new Error("Index layer " + ref + " ngoài phạm vi (comp '" + comp.name + "' có " + comp.numLayers + " layer).");
+    return comp.layer(ref);
+  }
   var l = comp.layer(ref);
-  if (!l) throw new Error("Không tìm thấy layer: " + ref);
+  if (!l) {
+    var names = [];
+    for (var i = 1; i <= comp.numLayers; i++) names.push(i + ":" + comp.layer(i).name);
+    throw new Error("Không tìm thấy layer '" + ref + "' trong comp '" + comp.name + "'. Layer hiện có: " + names.join(", "));
+  }
   return l;
 }
 
-// path: mảng tên hoặc matchName, vd ["Transform","Position"] hoặc ["Effects","Gaussian Blur","Blurriness"]
+// Bí danh cho các group cấp layer, để chạy được trên AE không phải tiếng Anh.
+var __PROP_ALIASES = {
+  "transform": "ADBE Transform Group",
+  "effects": "ADBE Effect Parade",
+  "masks": "ADBE Mask Parade",
+  "text": "ADBE Text Properties",
+  "contents": "ADBE Root Vectors Group",
+  "material options": "ADBE Material Options Group",
+  "audio": "ADBE Audio Group",
+  "time remap": "ADBE Time Remapping",
+  "anchor point": "ADBE Anchor Point",
+  "position": "ADBE Position",
+  "x position": "ADBE Position_0",
+  "y position": "ADBE Position_1",
+  "z position": "ADBE Position_2",
+  "scale": "ADBE Scale",
+  "orientation": "ADBE Orientation",
+  "x rotation": "ADBE Rotate X",
+  "y rotation": "ADBE Rotate Y",
+  "rotation": "ADBE Rotate Z",
+  "z rotation": "ADBE Rotate Z",
+  "opacity": "ADBE Opacity",
+  "source text": "ADBE Text Document"
+};
+
+function __childNames(p) {
+  var n = [];
+  try { for (var i = 1; i <= p.numProperties; i++) n.push(p.property(i).name); } catch (e) {}
+  return n;
+}
+
+// path: mảng tên hoặc matchName, vd ["Transform","Position"] hoặc ["Effects","Gaussian Blur","Blurriness"].
+// Cho phép bỏ "Transform" (vd ["Opacity"]) và dùng số (index) cho từng cấp.
 function findProp(layer, path) {
   var p = layer;
   for (var i = 0; i < path.length; i++) {
-    var next = p.property(path[i]);
-    if (!next) throw new Error("Không tìm thấy property: " + path.slice(0, i + 1).join(" > "));
+    var key = path[i], next = null;
+    if (typeof key === "number" || /^\d+$/.test(key)) {
+      try { next = p.property(Number(key)); } catch (e) {}
+    } else {
+      try { next = p.property(key); } catch (e) {}
+      var alias = __PROP_ALIASES[String(key).toLowerCase()];
+      if (!next && alias) { try { next = p.property(alias); } catch (e) {} }
+      if (!next && i === 0) {
+        try { next = p.property("ADBE Transform Group").property(alias || key); } catch (e) {}
+      }
+    }
+    if (!next) {
+      throw new Error("Không tìm thấy property: " + path.slice(0, i + 1).join(" > ") +
+        ". Các mục con của '" + (p.name || "layer") + "': " + __childNames(p).join(", "));
+    }
     p = next;
   }
   return p;
 }
 
-function rgb(hex) {
-  hex = String(hex).replace("#", "");
+// "#RGB", "#RRGGBB" hoặc mảng [r,g,b] (0–1) → mảng màu AE
+function rgb(c) {
+  if (c instanceof Array) return c;
+  var hex = String(c).replace("#", "");
+  if (hex.length === 3) hex = hex.charAt(0) + hex.charAt(0) + hex.charAt(1) + hex.charAt(1) + hex.charAt(2) + hex.charAt(2);
+  if (!/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(hex)) throw new Error("Màu không hợp lệ: " + c + " (dùng #RRGGBB)");
   return [parseInt(hex.substr(0, 2), 16) / 255, parseInt(hex.substr(2, 2), 16) / 255, parseInt(hex.substr(4, 2), 16) / 255];
 }
 
+// Chuyển giá trị từ người dùng sang giá trị AE (chuỗi '#hex' → màu)
+function toAeValue(p, v) {
+  if (typeof v === "string" && v.charAt(0) === "#") return rgb(v);
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (p && p.propertyValueType === PropertyValueType.TEXT_DOCUMENT && typeof v === "string") {
+    var d = p.value; d.text = v.replace(/\n/g, "\r"); return d;
+  }
+  return v;
+}
+
+function propValue(p) {
+  var t = p.propertyValueType, v;
+  if (t === PropertyValueType.NO_VALUE || t === PropertyValueType.CUSTOM_VALUE) return undefined;
+  try { v = p.value; } catch (e) { return null; }
+  if (t === PropertyValueType.TEXT_DOCUMENT) {
+    var o = { text: v.text };
+    try { o.font = v.font; o.fontSize = v.fontSize; } catch (e) {}
+    try { if (v.applyFill) o.fillColor = v.fillColor; } catch (e) {}
+    return o;
+  }
+  if (t === PropertyValueType.SHAPE) return { vertices: v.vertices.length, closed: v.closed };
+  if (t === PropertyValueType.MARKER) return undefined;
+  return v;
+}
+
+function dumpProp(p, depth) {
+  var o = { name: p.name, matchName: p.matchName };
+  if (p.propertyType === PropertyType.PROPERTY) {
+    var val = propValue(p);
+    if (val !== undefined) o.value = val;
+    if (p.numKeys > 0) {
+      o.keyframes = [];
+      for (var k = 1; k <= p.numKeys && k <= 50; k++) o.keyframes.push({ time: p.keyTime(k), value: propValue({ propertyValueType: p.propertyValueType, value: p.keyValue(k) }) });
+    }
+    try { if (p.canSetExpression && p.expression) { o.expression = p.expression; if (p.expressionError) o.expressionError = p.expressionError; } } catch (e) {}
+  } else {
+    o.numProperties = p.numProperties;
+    if (depth > 0) {
+      o.children = [];
+      for (var i = 1; i <= p.numProperties; i++) {
+        var c;
+        try { c = p.property(i); if (c.elided) continue; } catch (e) { continue; }
+        o.children.push(dumpProp(c, depth - 1));
+      }
+    }
+  }
+  return o;
+}
+
 function layerInfo(l) {
-  return {
+  var o = {
     index: l.index, name: l.name, type: l.matchName,
     inPoint: l.inPoint, outPoint: l.outPoint, enabled: l.enabled,
     parent: l.parent ? l.parent.name : null
   };
+  try { if (l.threeDLayer) o.threeD = true; } catch (e) {}
+  try { if (l.locked) o.locked = true; } catch (e) {}
+  try { if (l.source) o.source = l.source.name; } catch (e) {}
+  return o;
 }
 // ===== end runtime =====
