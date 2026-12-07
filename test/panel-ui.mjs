@@ -34,6 +34,7 @@ const responses = [
     ...end("tool_use"),
   ]),
   sse([start, ...textBlock(0, "Xong: Glow Intensity của @Title/Glow giờ là 2. Nền @BG giữ nguyên."), ...end("end_turn")]),
+  sse([start, ...textBlock(0, "Panel đang ở chế độ chỉ đọc."), ...end("end_turn")]),
 ];
 
 const browser = await chromium.launch();
@@ -133,6 +134,20 @@ assert.equal(second[2].content[0].tool_use_id, "toolu_1");
 const scripts = await page.evaluate(() => window.__scripts);
 assert.ok(scripts.some((s) => s.includes('"Glow Intensity"') && s.includes("beginUndoGroup")), "tool phải chạy JSX trong AE");
 assert.equal(await page.$$eval(".msg.assistant .mention", (e) => e.length), 3);
+assert.deepEqual(errors, []);
+
+// Bật "Chỉ đọc" trong Cài đặt → lượt sau chỉ gửi tool đọc và prompt có dòng READ-ONLY
+await page.click("#toggle-settings");
+await page.check("#s-readOnly");
+await page.click("#close-settings");
+assert.match(await page.textContent("#backend-badge"), /chỉ đọc/);
+await page.fill("#input", "xoá layer BG");
+await page.keyboard.press("Enter");
+await page.waitForFunction(() => document.querySelectorAll(".msg.assistant .text").length === 3);
+const third = requests[2].body;
+assert.equal(third.tools.length, 8);
+assert.match(third.system, /READ-ONLY MODE/);
+assert.equal(third.messages.length, 5); // hội thoại vẫn tiếp tục
 assert.deepEqual(errors, []);
 
 await browser.close();

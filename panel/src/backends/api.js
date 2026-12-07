@@ -24,19 +24,24 @@ export function describeApiError(err) {
 }
 
 /**
- * @param {{ tools: any[], systemPrompt: string, getSettings: () => { apiKey: string, model: string, effort: string } }} opts
+ * @param {{ getTools: () => any[], getSystemPrompt: () => string, getSettings: () => { apiKey: string, model: string, effort: string } }} opts
  */
-export function createApiBackend({ tools, systemPrompt, getSettings }) {
+export function createApiBackend({ getTools, getSystemPrompt, getSettings }) {
   /** @type {Anthropic.Beta.BetaMessageParam[]} */
   let messages = [];
-  const byName = new Map(tools.map((t) => [t.name, t]));
+  // Danh sách tool đổi theo cài đặt (chỉ đọc / ae_run_jsx); giữ nguyên thứ tự để prompt cache vẫn trúng.
+  let byName = new Map();
   /** @type {Anthropic.Beta.BetaTool[]} */
-  const apiTools = tools.map((t) => ({
-    name: t.name,
-    description: t.description,
-    input_schema: toolJsonSchema(t.shape),
-    eager_input_streaming: true,
-  }));
+  let apiTools = [];
+  let toolsKey = "";
+  function syncTools() {
+    const tools = getTools();
+    const key = tools.map((t) => t.name).join(",");
+    if (key === toolsKey) return;
+    toolsKey = key;
+    byName = new Map(tools.map((t) => [t.name, t]));
+    apiTools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: toolJsonSchema(t.shape), eager_input_streaming: true }));
+  }
 
   async function runTool(block, onEvent, signal) {
     const tool = byName.get(block.name);
@@ -46,7 +51,7 @@ export function createApiBackend({ tools, systemPrompt, getSettings }) {
       return { type: "tool_result", tool_use_id: block.id, content, ...(isError ? { is_error: true } : {}) };
     };
     if (signal.aborted) return finish([{ type: "text", text: "Người dùng đã dừng trước khi tool chạy." }], true);
-    if (!tool) return finish([{ type: "text", text: `Không có tool ${block.name}` }], true);
+    if (!tool) return finish([{ type: "text", text: `Tool ${block.name} không có hoặc đang bị tắt trong Cài đặt của panel.` }], true);
     // Với eager_input_streaming, server không kiểm tra input: tự kiểm tra trước khi chạy.
     const parsed = parseArgs(tool.shape, block.input);
     if (!parsed.success) {
@@ -72,6 +77,7 @@ export function createApiBackend({ tools, systemPrompt, getSettings }) {
       if (!s.apiKey) throw new Error("Chưa có API key. Mở Cài đặt (⚙) để nhập, hoặc chuyển sang backend Claude Code.");
       // Panel là trang cục bộ trong AE trên máy người dùng: key nằm trong localStorage của panel.
       const client = new Anthropic({ apiKey: s.apiKey, dangerouslyAllowBrowser: true });
+      syncTools();
       messages.push({ role: "user", content });
 
       let retries = 0;
@@ -80,7 +86,7 @@ export function createApiBackend({ tools, systemPrompt, getSettings }) {
           {
             model: s.model || "claude-opus-5-5",
             max_tokens: 64000,
-            system: systemPrompt,
+            system: getSystemPrompt(),
             tools: apiTools,
             messages,
             thinking: { type: "adaptive", display: "summarized" },

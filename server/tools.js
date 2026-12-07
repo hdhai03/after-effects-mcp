@@ -13,6 +13,26 @@ const text = (v) => ({ content: [{ type: "text", text: typeof v === "string" ? v
 const run = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, (e, out) => (e ? rej(e) : res(out))));
 let counter = 0;
 
+// Tool chỉ đọc (không sửa project): dùng cho chế độ read-only và MCP annotation readOnlyHint.
+export const READ_ONLY_TOOLS = new Set([
+  "ae_get_project_info", "ae_get_layer_properties", "ae_preview_frame", "ae_get_selection", "ae_describe_comp",
+  "ae_get_keyframes", "ae_find_expression_errors", "ae_find_fonts",
+]);
+// Không gộp được vào ae_batch / ae_try_change: có xử lý phía Node, hoặc tự quản lý undo.
+const NOT_BATCHABLE = new Set(["ae_preview_frame", "ae_render", "ae_save_project", "ae_undo", "ae_batch", "ae_try_change"]);
+
+/** Lọc danh sách tool theo cấu hình: readOnly chỉ giữ tool đọc; allowRunJsx=false bỏ ae_run_jsx. */
+export function filterTools(list, { readOnly = false, allowRunJsx = true } = {}) {
+  return list.filter((t) => (!readOnly || READ_ONLY_TOOLS.has(t.name)) && (allowRunJsx || t.name !== "ae_run_jsx"));
+}
+
+/** Đọc cấu hình lọc tool từ biến môi trường (AE_MCP_READONLY, AE_MCP_ALLOW_RUN_JSX). */
+export function toolOptionsFromEnv(env = process.env) {
+  const on = (v) => /^(1|true|yes|on)$/i.test(String(v || "").trim());
+  const off = (v) => /^(0|false|no|off)$/i.test(String(v || "").trim());
+  return { readOnly: on(env.AE_MCP_READONLY), allowRunJsx: !off(env.AE_MCP_ALLOW_RUN_JSX) };
+}
+
 /**
  * @param {{ runJsx: (body: string, opts?: { undoName?: string, timeoutMs?: number }) => Promise<any>, workDir: string, dryRun?: boolean }} ctx
  * @returns {{ name: string, description: string, shape: Record<string, import("zod").ZodTypeAny>, handler: (args: any) => Promise<any> }[]}
@@ -20,7 +40,7 @@ let counter = 0;
 export function createTools(ctx) {
   const { runJsx, workDir: WORK } = ctx;
   const list = [];
-  const def = (name, description, shape, handler) => list.push({ name, description, shape, handler });
+  const def = (name, description, shape, handler) => list.push({ name, description, shape, handler, readOnly: READ_ONLY_TOOLS.has(name) });
 
   const compArg = z.string().optional().describe("Tên comp. Bỏ trống = comp đang mở.");
   const layerArg = z.union([z.string(), z.number()]).describe("Tên layer hoặc index (bắt đầu từ 1).");
@@ -613,6 +633,83 @@ export function createTools(ctx) {
     (async ({ code, undoName, timeoutSeconds }) =>
       text(await runJsx(code, { undoName: undoName || "Claude MCP script", timeoutMs: timeoutSeconds ? timeoutSeconds * 1000 : undefined }))
     )
+  );
+
+  // ---- Gộp nhiều lệnh: ae_batch, ae_try_change ----
+  const stepsArg = z
+    .array(z.object({ tool: z.string().describe("tên tool, vd ae_animate"), args: z.record(z.any()).default({}) }))
+    .min(1)
+    .max(50);
+
+  /** Lấy đoạn JSX của từng bước (gọi handler với runJsx ghi lại thay vì chạy) rồi ghép thành một script. */
+  async function compileSteps(steps, stopOnError) {
+    let captured = [];
+    const recorder = createTools({ ...ctx, runJsx: async (body) => { captured.push(body); return { batched: true }; } });
+    const byName = new Map(recorder.map((t) => [t.name, t]));
+    const parts = [];
+    for (let i = 0; i < steps.length; i++) {
+      const { tool, args } = steps[i];
+      const t = byName.get(tool);
+      if (!t) throw new Error(`Bước ${i + 1}: không có tool ${tool}.`);
+      if (NOT_BATCHABLE.has(tool)) throw new Error(`Bước ${i + 1}: ${tool} không gộp được (chạy riêng).`);
+      const parsed = z.object(t.shape).safeParse(args);
+      if (!parsed.success) throw new Error(`Bước ${i + 1} (${tool}): tham số không hợp lệ: ${parsed.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`).join("; ")}`);
+      captured = [];
+      await t.handler(parsed.data);
+      if (captured.length !== 1) throw new Error(`Bước ${i + 1}: ${tool} không gộp được.`);
+      const onErr = stopOnError
+        ? `throw new Error(${L(`Bước ${i + 1} (${tool}) lỗi: `)} + e.toString() + ${L(i ? " — các bước trước đã chạy (ae_undo 1 bước để hoàn tác cả lô)." : "")});`
+        : `__out.push({ step: ${i + 1}, tool: ${L(tool)}, error: e.toString() });`;
+      parts.push(`  try { __out.push({ step: ${i + 1}, tool: ${L(tool)}, result: (function () {\n${captured[0]}\n  })() }); } catch (e) { ${onErr} }`);
+    }
+    return `var __out = [];\n${parts.join("\n")}\n  return __out;`;
+  }
+
+  def(
+    "ae_batch",
+    "Chạy nhiều lệnh tool liên tiếp trong MỘT lần gọi và MỘT bước Undo (nhanh hơn gọi lẻ). steps: [{tool, args}] với args giống hệt khi gọi tool đó. Không gộp được: ae_preview_frame, ae_render, ae_save_project, ae_undo. stopOnError=false để chạy tiếp khi một bước lỗi.",
+    { steps: stepsArg, stopOnError: z.boolean().default(true), undoName: z.string().optional() },
+    async (a) => text(await runJsx(await compileSteps(a.steps, a.stopOnError), { undoName: a.undoName || `Claude: ${a.steps.length} bước` }))
+  );
+
+  def(
+    "ae_try_change",
+    "Thử một thay đổi rồi xem: chụp frame TRƯỚC, chạy steps (như ae_batch) trong một bước Undo, chụp frame SAU, rồi tự hoàn tác (trừ khi keep=true). Dùng để so sánh vài phương án trước khi chọn một; chạy lại phương án tốt nhất với keep=true.",
+    {
+      comp: compArg,
+      steps: stepsArg,
+      times: z.array(z.number().min(0)).min(1).max(4).optional().describe("thời điểm cần xem (giây); mặc định 3 frame trải đều work area"),
+      keep: z.boolean().default(false),
+      compareBefore: z.boolean().default(true),
+    },
+    async (a) => {
+      const preview = list.find((t) => t.name === "ae_preview_frame");
+      const shot = async (label) => {
+        const r = await preview.handler(z.object(preview.shape).parse({ comp: a.comp, times: a.times, count: a.times ? undefined : 3, maxSize: 640 }));
+        return r.content.map((c) => (c.type === "text" ? { ...c, text: `${label} — ${c.text}` } : c));
+      };
+      if (a.steps.every((st) => READ_ONLY_TOOLS.has(st.tool))) {
+        throw new Error("ae_try_change cần ít nhất một bước sửa project (các bước chỉ đọc không tạo bước Undo, hoàn tác sẽ đụng vào thao tác trước đó của người dùng).");
+      }
+      const body = await compileSteps(a.steps, true);
+      const before = a.compareBefore ? await shot("TRƯỚC") : [];
+      let results, error = null;
+      try {
+        results = await runJsx(body, { undoName: "Claude: thử thay đổi" });
+      } catch (e) {
+        error = e;
+      }
+      const after = error ? [] : await shot("SAU");
+      // Chỉ Undo khi chắc chắn đã có thay đổi: lỗi ở bước 1 thì undo group rỗng, Undo sẽ hoàn tác nhầm thao tác trước đó của người dùng.
+      const failedStep = error ? Number((/Bước (\d+)/.exec(error.message) || [])[1] || 1) : 0;
+      if (!a.keep && failedStep !== 1) await runJsx("app.executeCommand(16); return true;", { undoName: null });
+      if (error) {
+        const note = a.keep ? "" : failedStep === 1 ? "\nBước 1 lỗi nên không hoàn tác (nếu bước 1 đã kịp sửa một phần, dùng ae_undo)." : "\nĐã hoàn tác các bước đã chạy.";
+        throw new Error(error.message + note);
+      }
+      const summary = { kept: a.keep, steps: results, note: a.keep ? "Đã giữ thay đổi (một bước Undo)." : "Đã hoàn tác: project như trước khi thử." };
+      return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }, ...before, ...after] };
+    }
   );
 
   return list;

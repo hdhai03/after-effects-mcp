@@ -2,7 +2,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { createTools } from "../../server/tools.js";
+import { createTools, filterTools } from "../../server/tools.js";
 import { runJsx, getSelection, listLayers, revealLayer } from "./ae.js";
 import { MentionRegistry, buildUserMessage, selectionRefs, suggestionRefs, baseLabel } from "./mentions.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
@@ -15,20 +15,30 @@ const VERSION = pkg.version;
 const $ = (id) => document.getElementById(id);
 
 // ---------- Cài đặt (localStorage của panel) ----------
-const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "" };
+const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "", readOnly: false, allowRunJsx: true };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("ae-claude-settings") || "{}") };
 const saveSettings = () => localStorage.setItem("ae-claude-settings", JSON.stringify(settings));
 
 // ---------- Tool + backend ----------
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-claude-panel-"));
-const tools = createTools({ runJsx, workDir });
+const allTools = createTools({ runJsx, workDir });
+const activeTools = () => filterTools(allTools, { readOnly: settings.readOnly, allowRunJsx: settings.allowRunJsx });
+const systemPrompt = () =>
+  SYSTEM_PROMPT + (settings.readOnly ? "\n\nREAD-ONLY MODE: the user turned off editing. Only inspect the project; if asked to change something, explain that read-only mode is on in the panel settings." : "");
 
-let mcpPromise = null;
-const getMcp = () => (mcpPromise ||= startMcpHttpServer({ tools, name: "after-effects", version: VERSION }));
+// MCP endpoint cho Claude Code: mở lại khi danh sách tool đổi theo cài đặt
+let mcpPromise = null, mcpKey = "";
+async function getMcp() {
+  const tools = activeTools();
+  const key = tools.map((t) => t.name).join(",");
+  if (mcpPromise && key !== mcpKey) { const old = await mcpPromise; await old.close(); mcpPromise = null; }
+  mcpKey = key;
+  return (mcpPromise ||= startMcpHttpServer({ tools, name: "after-effects", version: VERSION }));
+}
 
 const backends = {
-  api: createApiBackend({ tools, systemPrompt: SYSTEM_PROMPT, getSettings: () => settings }),
-  "claude-code": createClaudeCodeBackend({ systemPrompt: SYSTEM_PROMPT, getSettings: () => settings, getMcp, workDir }),
+  api: createApiBackend({ getTools: activeTools, getSystemPrompt: systemPrompt, getSettings: () => settings }),
+  "claude-code": createClaudeCodeBackend({ getSystemPrompt: systemPrompt, getSettings: () => settings, getMcp, workDir }),
 };
 const backend = () => backends[settings.backend] || backends["claude-code"];
 
@@ -338,17 +348,18 @@ refreshSelection();
 
 // ---------- Cài đặt + chat mới ----------
 const settingsEl = $("settings");
-const FIELDS = ["backend", "apiKey", "model", "effort", "claudePath", "ccModel"];
+const FIELDS = ["backend", "apiKey", "model", "effort", "claudePath", "ccModel", "readOnly", "allowRunJsx"];
+const isCheck = (el) => el.type === "checkbox";
 
 function syncSettingsForm() {
-  for (const f of FIELDS) $("s-" + f).value = settings[f];
+  for (const f of FIELDS) { const el = $("s-" + f); if (isCheck(el)) el.checked = !!settings[f]; else el.value = settings[f]; }
   for (const el of settingsEl.querySelectorAll("[data-for]")) el.hidden = el.dataset.for !== settings.backend;
-  $("backend-badge").textContent = settings.backend === "api" ? "API" : "Claude Code";
+  $("backend-badge").textContent = (settings.backend === "api" ? "API" : "Claude Code") + (settings.readOnly ? " · chỉ đọc" : "");
 }
 for (const f of FIELDS) {
   $("s-" + f).addEventListener("change", (e) => {
     const changedBackend = f === "backend" && settings.backend !== e.target.value;
-    settings[f] = e.target.value.trim();
+    settings[f] = isCheck(e.target) ? e.target.checked : e.target.value.trim();
     saveSettings();
     syncSettingsForm();
     if (changedBackend) newChat();

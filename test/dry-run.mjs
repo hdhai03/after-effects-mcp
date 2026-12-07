@@ -62,6 +62,16 @@ const calls = [
  ["ae_audio_react", { audioLayer: "Music", layer: "Logo", propertyPath: ["Scale"], outputRange: [100, 130] }],
  ["ae_audio_react", { audioLayer: "Music", layer: "Logo", propertyPath: ["Position"], outputRange: [0, -40], axis: 1, add: true, channel: "left" }],
  ["ae_undo", { steps: 2 }],
+ ...["dolly_in", "dolly_out", "truck_left", "truck_right", "crane_up", "crane_down", "orbit_left", "orbit_right", "shake"].map((move) => ["ae_camera_move", { move, make3D: [1, 2] }]),
+ ["ae_camera_move", { move: "shake", camera: "Cam", duration: 1, amount: 4 }],
+ ["ae_batch", { steps: [
+   { tool: "ae_create_comp", args: { name: "Intro" } },
+   { tool: "ae_add_text_layer", args: { comp: "Intro", text: "Hello", name: "Title" } },
+   { tool: "ae_animate", args: { comp: "Intro", layers: ["Title"], preset: "rise" } },
+   { tool: "ae_run_jsx", args: { code: "return 1;" } },
+ ] }],
+ ["ae_batch", { steps: [{ tool: "ae_animate", args: { layers: [1], preset: "fade" } }], stopOnError: false }],
+ ["ae_try_change", { steps: [{ tool: "ae_animate", args: { layers: [1], preset: "pop" } }], times: [0.3, 0.6] }],
  ["ae_run_jsx", { code: "return app.version;" }],
 ];
 

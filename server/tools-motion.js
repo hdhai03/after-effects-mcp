@@ -640,6 +640,78 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
       )
   );
 
+  // ---- Camera ----
+  def(
+    "ae_camera_move",
+    "Chuyển động camera dựng sẵn, easing hai đầu: dolly_in / dolly_out (tiến/lùi về điểm nhìn), truck_left / truck_right (trượt ngang), crane_up / crane_down (nâng/hạ), orbit_left / orbit_right (quay quanh điểm nhìn, amount = độ), shake (rung bằng wiggle, amount = biên độ px). Tự tạo camera nếu comp chưa có. Camera chỉ tác động layer 3D: truyền make3D để bật 3D cho các layer cần thiết.",
+    {
+      comp: compArg,
+      move: z.enum(["dolly_in", "dolly_out", "truck_left", "truck_right", "crane_up", "crane_down", "orbit_left", "orbit_right", "shake"]),
+      camera: layerArg.optional().describe("bỏ trống = camera đầu tiên trong comp, hoặc tạo mới"),
+      start: z.number().optional().describe("giây; mặc định playhead"),
+      duration: z.number().positive().optional().describe("giây; mặc định 3 (shake: cả comp)"),
+      amount: z.number().optional().describe("px (dolly 400, truck 300, crane 200), độ (orbit 30), biên độ (shake 8)"),
+      frequency: z.number().positive().default(3).describe("shake: số lần rung mỗi giây"),
+      style: z.enum(["smooth", "snappy", "gentle"]).default("smooth"),
+      make3D: layerList.optional(),
+    },
+    async (a) =>
+      text(
+        await runJsx(`
+  var c = findComp(${L(a.comp)}), cam = null, created = false;
+  ${a.camera !== undefined ? `cam = findLayer(c, ${L(a.camera)});
+  if (cam.matchName !== "ADBE Camera Layer") throw new Error("'" + cam.name + "' không phải camera.");` : `
+  for (var i = 1; i <= c.numLayers; i++) if (c.layer(i).matchName === "ADBE Camera Layer") { cam = c.layer(i); break; }`}
+  if (!cam) { cam = c.layers.addCamera("Camera", [c.width / 2, c.height / 2]); created = true; }
+  var r3 = ${L(a.make3D || [])};
+  for (var m = 0; m < r3.length; m++) findLayer(c, r3[m]).threeDLayer = true;
+
+  var move = ${L(a.move)}, inf = { smooth: 66, snappy: 85, gentle: 45 }[${L(a.style)}];
+  var t0 = ${a.start !== undefined ? a.start : "c.time"};
+  var dur = ${a.duration !== undefined ? a.duration : 'move === "shake" ? null : 3'};
+  var amt = ${a.amount !== undefined ? a.amount : "{ dolly_in: 400, dolly_out: 400, truck_left: 300, truck_right: 300, crane_up: 200, crane_down: 200, orbit_left: 30, orbit_right: 30, shake: 8 }[move]"};
+  var pos = findProp(cam, ["ADBE Position"]), poi = findProp(cam, ["ADBE Anchor Point"]);
+  function cur(p, t) { return p.numKeys ? p.valueAtTime(t, true) : p.value; }
+  function plus(v, d) { return [v[0] + d[0], v[1] + d[1], v[2] + d[2]]; }
+  var p0 = cur(pos, t0), q0 = cur(poi, t0);
+  function path(p, vals) {
+    var n = vals.length;
+    for (var k = 0; k < n; k++) p.setValueAtKey(p.addKey(t0 + dur * k / (n - 1)), vals[k]);
+    for (var j = 0; j < n; j++) {
+      var kk = p.nearestKeyIndex(t0 + dur * j / (n - 1));
+      if (j === 0 || j === n - 1) __easeKey(p, kk, inf, inf);
+      else { try { p.setRovingAtKey(kk, true); } catch (e) {} }
+    }
+  }
+  if (move === "shake") {
+    var win = dur === null ? "" : "if (time < " + t0 + " || time > " + (t0 + dur) + ") value; else ";
+    pos.expression = win + "wiggle(" + ${a.frequency} + ", " + amt + ")";
+  } else if (move === "dolly_in" || move === "dolly_out") {
+    var d = [q0[0] - p0[0], q0[1] - p0[1], q0[2] - p0[2]], len = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) || 1;
+    var f = (move === "dolly_in" ? 1 : -1) * amt / len;
+    path(pos, [p0, plus(p0, [d[0] * f, d[1] * f, d[2] * f])]);
+  } else if (move.indexOf("truck") === 0 || move.indexOf("crane") === 0) {
+    var off = { truck_left: [-amt, 0, 0], truck_right: [amt, 0, 0], crane_up: [0, -amt, 0], crane_down: [0, amt, 0] }[move];
+    path(pos, [p0, plus(p0, off)]);
+    path(poi, [q0, plus(q0, off)]);
+  } else {
+    // orbit: quay vector (camera − điểm nhìn) trong mặt phẳng XZ, nhiều key để thành cung tròn
+    var th = (move === "orbit_left" ? -1 : 1) * amt * Math.PI / 180, dx = p0[0] - q0[0], dy = p0[1] - q0[1], dz = p0[2] - q0[2], pts = [];
+    for (var s = 0; s <= 6; s++) {
+      var an = th * s / 6, co = Math.cos(an), si = Math.sin(an);
+      pts.push([q0[0] + dx * co - dz * si, q0[1] + dy, q0[2] + dx * si + dz * co]);
+    }
+    path(pos, pts);
+  }
+  var n3 = 0;
+  for (var l = 1; l <= c.numLayers; l++) { try { if (c.layer(l).threeDLayer) n3++; } catch (e) {} }
+  var res = { camera: cam.name, created: created, move: move, from: t0, to: dur === null ? null : t0 + dur, threeDLayers: n3 };
+  if (!n3) res.warning = "Comp chưa có layer 3D nào nên camera không có tác dụng. Truyền make3D hoặc bật 3D bằng ae_modify_layer.";
+  return res;
+`, { undoName: `Claude: camera ${a.move}` })
+      )
+  );
+
   // ---- Undo ----
   def(
     "ae_undo",

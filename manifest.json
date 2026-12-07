@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "after-effects-mcp",
   "display_name": "After Effects MCP",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Cho Claude điều khiển Adobe After Effects trên macOS: tạo comp, layer, keyframe, expression, effect, xem trước frame và render.",
   "author": {
     "name": "Hoàng Đức Hải"
@@ -16,7 +16,9 @@
         "${__dirname}/server/index.js"
       ],
       "env": {
-        "AE_APP_NAME": "${user_config.ae_app_name}"
+        "AE_APP_NAME": "${user_config.ae_app_name}",
+        "AE_MCP_READONLY": "${user_config.read_only}",
+        "AE_MCP_ALLOW_RUN_JSX": "${user_config.allow_run_jsx}"
       }
     }
   },
@@ -138,6 +140,18 @@
       "description": "Hoàn tác"
     },
     {
+      "name": "ae_camera_move",
+      "description": "Chuyển động camera: dolly, truck, crane, orbit, shake"
+    },
+    {
+      "name": "ae_batch",
+      "description": "Chạy nhiều lệnh trong một bước Undo"
+    },
+    {
+      "name": "ae_try_change",
+      "description": "Thử thay đổi, xem frame trước/sau rồi hoàn tác"
+    },
+    {
       "name": "ae_run_jsx",
       "description": "Chạy ExtendScript tuỳ ý"
     }
@@ -149,6 +163,20 @@
       "description": "Để trống để tự tìm bản mới nhất trong /Applications. Ví dụ: Adobe After Effects 2026",
       "required": false,
       "default": ""
+    },
+    "read_only": {
+      "type": "boolean",
+      "title": "Chế độ chỉ đọc",
+      "description": "Chỉ cho Claude xem project (đọc comp, keyframe, xem frame), không sửa gì.",
+      "required": false,
+      "default": false
+    },
+    "allow_run_jsx": {
+      "type": "boolean",
+      "title": "Cho phép chạy ExtendScript tuỳ ý (ae_run_jsx)",
+      "description": "Script tuỳ ý có thể đọc/ghi file trên máy. Tắt nếu bạn chỉ muốn Claude dùng các tool có sẵn.",
+      "required": false,
+      "default": true
     }
   },
   "compatibility": {

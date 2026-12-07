@@ -5,6 +5,8 @@ MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effect
 ## Kiến trúc
 - `server/tools.js` — **danh sách tool dùng chung** (`createTools(ctx)`): mỗi tool có zod shape + handler sinh ExtendScript và gọi `ctx.runJsx`. MCP server và panel đều dùng file này.
 - `server/tools-motion.js` — nhóm tool đọc/sửa animation (`addMotionTools`), `SELECTION_JSX` (dùng chung với panel) và `MOTION_GUIDE` (hướng dẫn motion gửi kèm trong MCP `instructions` và system prompt của panel).
+- `ae_batch` / `ae_try_change` (cuối `createTools`): `compileSteps` tạo bộ tool thứ hai với `runJsx` ghi lại body thay vì chạy, rồi ghép body từng bước (mỗi bước trong một function + try/catch) thành một script = một bước Undo. Tool có xử lý phía Node hoặc tự quản lý undo nằm trong `NOT_BATCHABLE`. `ae_try_change` chỉ Undo khi chắc đã có thay đổi (lỗi ở bước 1 / toàn bước chỉ đọc → không Undo, vì undo group rỗng sẽ làm Undo hoàn tác nhầm thao tác của người dùng).
+- `READ_ONLY_TOOLS`, `filterTools`, `toolOptionsFromEnv` (`AE_MCP_READONLY`, `AE_MCP_ALLOW_RUN_JSX`; manifest map từ `user_config.read_only`, `allow_run_jsx`). Thêm tool chỉ đọc mới → thêm tên vào `READ_ONLY_TOOLS`.
 - `server/jsx.js` — `buildScript` (runtime + undo group + bắt lỗi; ghi kết quả ra file hoặc `return` chuỗi JSON cho evalScript; `undoName: null` = không mở undo group), `unwrapResult`, `checkSyntax` (ES3 bằng acorn).
 - `server/index.js` — MCP server (`@modelcontextprotocol/sdk` + `zod@3`). Ghi script ra file `.jsx` tạm rồi chạy:
   `osascript -e 'tell application "Adobe After Effects 20xx" to DoScriptFile "<path>"'`
@@ -44,5 +46,6 @@ MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effect
 - v1.1.0: thêm `ae_set_property`, `ae_get_layer_properties`, `ae_layer_action`, `ae_import_file`, `ae_save_project`; render chỉ render comp được chọn + timeout dài; easing `hold`; màu `#RGB`; text `\n` → `\r`; lỗi có gợi ý tên hợp lệ; test kiểm tra ES3.
 - v1.2.0: panel chat trong AE (backend Claude Code hoặc API key), @mention layer/effect/property; tách `server/tools.js` dùng chung; sửa `.mcpbignore` làm hỏng gói `.mcpb`.
 - v1.3.0 (tham khảo các MCP motion khác: Dakkshin/a-y-ibrahim/TheLlamainator after-effects-mcp, kumoproductions/mcp-aftereffects, dha-aa/ae-motion, rive-mcp, blender-mcp): 30 tool — thêm `ae_describe_comp`, `ae_get_selection`, `ae_get_keyframes`, `ae_edit_keyframes`, `ae_animate`, `ae_copy_animation`, `ae_add_markers`, `ae_add_mask`, `ae_find_expression_errors`, `ae_apply_preset`, `ae_find_fonts`, `ae_audio_react`, `ae_undo`; preview nhiều frame; `sequence`; track matte; hướng dẫn motion trong MCP instructions.
-- Chưa kiểm chứng trên AE thật: matchName/index tham số của Gaussian Blur, Linear Wipe; tên menu "Convert Audio to Keyframes" (chỉ AE tiếng Anh); lệnh Undo id 16; đường dẫn thư mục Presets.
+- v1.4.0: `ae_camera_move`, `ae_batch`, `ae_try_change`; chế độ chỉ đọc + tắt `ae_run_jsx` (MCP server và panel); annotation `readOnlyHint`.
+- Chưa kiểm chứng trên AE thật: camera Point of Interest = `"ADBE Anchor Point"` của camera, `setRovingAtKey` cho orbit; matchName/index tham số của Gaussian Blur, Linear Wipe; tên menu "Convert Audio to Keyframes" (chỉ AE tiếng Anh); lệnh Undo id 16; đường dẫn thư mục Presets.
 - Chưa được kiểm thử trên After Effects thật — khi có lỗi thực tế, sửa và ghi chú ở đây.

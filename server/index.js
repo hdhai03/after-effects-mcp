@@ -3,7 +3,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { buildScript, unwrapResult, checkSyntax } from "./jsx.js";
-import { createTools } from "./tools.js";
+import { createTools, filterTools, toolOptionsFromEnv } from "./tools.js";
 import { MOTION_GUIDE } from "./tools-motion.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -78,12 +78,15 @@ async function runJsx(body, { undoName = "Claude MCP", timeoutMs } = {}) {
 }
 
 const fail = (e) => ({ isError: true, content: [{ type: "text", text: String(e.message || e) }] });
-const INSTRUCTIONS = `Controls the Adobe After Effects project that is open on this Mac. Read before you change: ae_describe_comp for an existing comp, ae_get_selection when the user says "this layer". Every tool call is one undo step (ae_undo reverts). ExtendScript for ae_run_jsx is ES3.
+const TOOL_OPTIONS_TEXT = toolOptionsFromEnv().readOnly ? " READ-ONLY MODE: only inspection tools are available; do not try to change the project." : "";
+const INSTRUCTIONS = `Controls the Adobe After Effects project that is open on this Mac. Read before you change: ae_describe_comp for an existing comp, ae_get_selection when the user says "this layer". Every tool call is one undo step (ae_undo reverts). Use ae_batch to run several steps as one call and one undo step, and ae_try_change to compare variations before committing.${TOOL_OPTIONS_TEXT} ExtendScript for ae_run_jsx is ES3.
 
 ${MOTION_GUIDE}`;
 const server = new McpServer({ name: "after-effects", version: PKG.version }, { instructions: INSTRUCTIONS });
-for (const t of createTools({ runJsx, workDir: WORK, dryRun: DRY_RUN })) {
-  server.tool(t.name, t.description, t.shape, async (args) => {
+const TOOL_OPTIONS = toolOptionsFromEnv();
+for (const t of filterTools(createTools({ runJsx, workDir: WORK, dryRun: DRY_RUN }), TOOL_OPTIONS)) {
+  const annotations = { readOnlyHint: t.readOnly, destructiveHint: !t.readOnly, openWorldHint: false };
+  server.tool(t.name, t.description, t.shape, annotations, async (args) => {
     try { return await t.handler(args); } catch (e) { return fail(e); }
   });
 }

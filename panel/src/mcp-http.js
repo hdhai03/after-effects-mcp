@@ -13,7 +13,12 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export function startMcpHttpServer({ tools, name, version, port = 0 }) {
   const token = crypto.randomBytes(24).toString("hex");
   const byName = new Map(tools.map((t) => [t.name, t]));
-  const listed = tools.map((t) => ({ name: t.name, description: t.description, inputSchema: toolJsonSchema(t.shape) }));
+  const listed = tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    inputSchema: toolJsonSchema(t.shape),
+    annotations: { readOnlyHint: !!t.readOnly, destructiveHint: !t.readOnly, openWorldHint: false },
+  }));
 
   async function handle(msg) {
     const { id, method, params } = msg || {};

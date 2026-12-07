@@ -1,7 +1,7 @@
 // Chạy JSX thật của các tool trên mô hình AE giả lập (test/ae-sim.mjs) và kiểm tra kết quả.
 import assert from "node:assert/strict";
 import os from "node:os";
-import { createTools } from "../server/tools.js";
+import { createTools, filterTools, toolOptionsFromEnv, READ_ONLY_TOOLS } from "../server/tools.js";
 import { createAe, KeyframeInterpolationType as KIT } from "./ae-sim.mjs";
 
 // giá trị tạo trong vm có prototype khác realm: chuẩn hoá qua JSON trước khi so sánh
@@ -15,7 +15,8 @@ async function test(name, fn) {
     const r = await tools[tool].handler(z.object(tools[tool].shape).parse(args));
     return JSON.parse(r.content[0].text);
   };
-  await fn({ ...ae, call });
+  const callRaw = async (tool, args) => tools[tool].handler(z.object(tools[tool].shape).parse(args));
+  await fn({ ...ae, call, callRaw });
   passed++;
   console.log("ok -", name);
 }
@@ -172,6 +173,81 @@ await test("ae_get_selection trả về đường dẫn property đã chọn và
 await test("ae_undo gọi lệnh Undo đúng số lần", async ({ call, commands }) => {
   await call("ae_undo", { steps: 3 });
   eq(commands, [16, 16, 16]);
+});
+
+await test("ae_camera_move: tự tạo camera, dolly in tiến về điểm nhìn, bật 3D, cảnh báo khi không có layer 3D", async ({ comp, addLayer, call }) => {
+  addLayer("BG");
+  let r = await call("ae_camera_move", { move: "dolly_in", start: 0, duration: 2, amount: 500 });
+  eq([r.created, r.threeDLayers, typeof r.warning], [true, 0, "string"]);
+  const cam = comp.layer(1);
+  const pos = P(cam, "ADBE Transform Group", "ADBE Position");
+  eq(pos.keys.map((k) => [k.time, round(k.value)]), [[0, [960, 540, -2666.7]], [2, [960, 540, -2166.7]]]);
+  eq([pos.keys[0].outEase[0].influence, pos.keys[1].inEase[0].influence], [66, 66]);
+  r = await call("ae_camera_move", { move: "truck_right", start: 3, amount: 100, make3D: ["BG"] });
+  eq([r.created, r.threeDLayers, r.warning], [false, 1, undefined]);
+  const poi = P(cam, "ADBE Transform Group", "ADBE Anchor Point");
+  eq(poi.keys.map((k) => round(k.value)), [[960, 540, 0], [1060, 540, 0]]);
+});
+
+await test("ae_camera_move orbit: giữ khoảng cách tới điểm nhìn, 7 key; shake dùng wiggle trong khoảng thời gian", async ({ comp, call }) => {
+  await call("ae_camera_move", { move: "orbit_right", start: 0, amount: 90 });
+  const cam = comp.layer(1);
+  const pos = P(cam, "ADBE Transform Group", "ADBE Position");
+  eq(pos.keys.length, 7);
+  for (const k of pos.keys) assert.ok(Math.abs(Math.hypot(k.value[0] - 960, k.value[2]) - 2666.7) < 1e-6);
+  eq(round(pos.keys[6].value), [3626.7, 540, 0]);
+  await call("ae_camera_move", { move: "shake", camera: 1, start: 1, duration: 2, amount: 5 });
+  eq(pos.expression, "if (time < 1 || time > 3) value; else wiggle(3, 5)");
+});
+
+await test("ae_batch: nhiều tool trong một script, kết quả theo từng bước; lỗi dừng lại và nói bước nào", async ({ addLayer, call }) => {
+  const a = addLayer("A");
+  const r = await call("ae_batch", { steps: [
+    { tool: "ae_animate", args: { layers: ["A"], preset: "fade" } },
+    { tool: "ae_add_markers", args: { markers: [{ time: 1, comment: "x" }] } },
+    { tool: "ae_set_property", args: { layer: "A", properties: [{ propertyPath: ["Rotation"], value: 15 }] } },
+  ] });
+  eq(r.map((x) => x.tool), ["ae_animate", "ae_add_markers", "ae_set_property"]);
+  eq(P(a, "ADBE Transform Group", "ADBE Rotate Z").value, 15);
+  await assert.rejects(
+    call("ae_batch", { steps: [{ tool: "ae_animate", args: { layers: ["A"], preset: "fade" } }, { tool: "ae_animate", args: { layers: ["Nope"], preset: "fade" } }] }),
+    /Bước 2 \(ae_animate\) lỗi: .*Không tìm thấy layer 'Nope'.*các bước trước đã chạy/
+  );
+  const soft = await call("ae_batch", { stopOnError: false, steps: [{ tool: "ae_undo", args: {} }] }).catch((e) => e.message);
+  assert.match(soft, /ae_undo không gộp được/);
+  await assert.rejects(call("ae_batch", { steps: [{ tool: "ae_animate", args: { layers: ["A"] } }] }), /Bước 1 \(ae_animate\): tham số không hợp lệ: preset/);
+  const cont = await call("ae_batch", { stopOnError: false, steps: [{ tool: "ae_animate", args: { layers: ["Nope"], preset: "fade" } }, { tool: "ae_add_markers", args: { markers: [{ time: 2 }] } }] });
+  assert.match(cont[0].error, /Nope/);
+  eq(cont[1].result, { markers: 2 });
+});
+
+await test("ae_try_change: chụp trước/sau, chạy thử rồi hoàn tác (Undo), keep thì giữ", async ({ comp, addLayer, callRaw, commands }) => {
+  addLayer("A");
+  let r = await callRaw("ae_try_change", { steps: [{ tool: "ae_animate", args: { layers: ["A"], preset: "pop" } }], times: [0.2, 0.5] });
+  const labels = r.content.filter((c) => c.type === "text").slice(1).map((c) => c.text);
+  eq(labels, ["TRƯỚC — Frame tại 0.2s", "TRƯỚC — Frame tại 0.5s", "SAU — Frame tại 0.2s", "SAU — Frame tại 0.5s"]);
+  eq(r.content.filter((c) => c.type === "image").length, 4);
+  eq(commands, [16]);
+  eq(JSON.parse(r.content[0].text).kept, false);
+  r = await callRaw("ae_try_change", { steps: [{ tool: "ae_animate", args: { layers: ["A"], preset: "fade" } }], keep: true, compareBefore: false });
+  eq([commands.length, r.content.filter((c) => c.type === "image").length], [1, 3]);
+  // lỗi ở bước 1: chưa có gì thay đổi → không Undo (tránh hoàn tác nhầm thao tác của người dùng)
+  await assert.rejects(callRaw("ae_try_change", { steps: [{ tool: "ae_animate", args: { layers: ["X"], preset: "fade" } }], times: [0] }), /không hoàn tác/);
+  eq(commands, [16]);
+  // lỗi ở bước 2: bước 1 đã chạy → Undo cả lô
+  await assert.rejects(callRaw("ae_try_change", { steps: [{ tool: "ae_animate", args: { layers: ["A"], preset: "fade" } }, { tool: "ae_animate", args: { layers: ["X"], preset: "fade" } }], times: [0] }), /Đã hoàn tác/);
+  eq(commands, [16, 16]);
+  await assert.rejects(callRaw("ae_try_change", { steps: [{ tool: "ae_describe_comp", args: {} }] }), /ít nhất một bước sửa/);
+});
+
+await test("chế độ chỉ đọc và tắt ae_run_jsx", async () => {
+  const all = createTools({ runJsx: async () => ({}), workDir: os.tmpdir() });
+  const ro = filterTools(all, { readOnly: true });
+  eq(ro.map((t) => t.name).sort(), [...READ_ONLY_TOOLS].sort());
+  assert.ok(ro.every((t) => t.readOnly));
+  eq(filterTools(all, { allowRunJsx: false }).length, all.length - 1);
+  eq(toolOptionsFromEnv({ AE_MCP_READONLY: "true", AE_MCP_ALLOW_RUN_JSX: "false" }), { readOnly: true, allowRunJsx: false });
+  eq(toolOptionsFromEnv({ AE_MCP_READONLY: "", AE_MCP_ALLOW_RUN_JSX: "" }), { readOnly: false, allowRunJsx: true });
 });
 
 console.log(`\n${passed} test motion (mô phỏng AE) ok`);

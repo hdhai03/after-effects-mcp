@@ -85,9 +85,9 @@ function resultContent(c) {
 }
 
 /**
- * @param {{ systemPrompt: string, getSettings: () => any, getMcp: () => Promise<{url: string, token: string}>, workDir: string }} opts
+ * @param {{ getSystemPrompt: () => string, getSettings: () => any, getMcp: () => Promise<{url: string, token: string}>, workDir: string }} opts
  */
-export function createClaudeCodeBackend({ systemPrompt, getSettings, getMcp, workDir }) {
+export function createClaudeCodeBackend({ getSystemPrompt, getSettings, getMcp, workDir }) {
   let sessionId = null;
   let restrictTools = true;
 
@@ -180,7 +180,7 @@ export function createClaudeCodeBackend({ systemPrompt, getSettings, getMcp, wor
         mcpConfigFile,
         JSON.stringify({ mcpServers: { [MCP_NAME]: { type: "http", url: mcp.url, headers: { Authorization: `Bearer ${mcp.token}` } } } })
       );
-      fs.writeFileSync(systemPromptFile, systemPrompt);
+      fs.writeFileSync(systemPromptFile, getSystemPrompt());
 
       for (let attempt = 0; attempt < 2; attempt++) {
         const args = buildClaudeArgs({ mcpConfigFile, systemPromptFile, sessionId, model: s.ccModel, restrictTools });

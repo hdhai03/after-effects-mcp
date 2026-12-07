@@ -23,6 +23,7 @@ header .spacer { flex: 1; }
 #settings[hidden] { display: none; }
 #settings label { display: flex; flex-direction: column; gap: 2px; color: var(--dim); }
 #settings input, #settings select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 4px 6px; }
+#settings label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--fg); }
 #settings .hint { margin: 0; color: var(--dim); font-size: 11px; }
 #settings [data-for] { display: flex; flex-direction: column; gap: 6px; }
 #settings [data-for][hidden] { display: none; }

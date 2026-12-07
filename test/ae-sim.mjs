@@ -145,6 +145,20 @@ export class Layer extends Group {
   setTrackMatte(l, t) { this.trackMatteLayer = l; this.trackMatteType = t; }
 }
 
+// PNG 1x1 hợp lệ, để ae_preview_frame có file đọc được
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==", "base64");
+
+class Camera extends Layer {
+  constructor(comp, name, center) {
+    super(comp, name);
+    this.matchName = "ADBE Camera Layer";
+    const tr = this.property("ADBE Transform Group");
+    tr.property("ADBE Anchor Point").name = "Point of Interest";
+    tr.property("ADBE Anchor Point").value = [center[0], center[1], 0];
+    tr.property("ADBE Position").value = [center[0], center[1], -2666.7];
+  }
+}
+
 export function createAe() {
   const comp = {
     name: "Main", width: 1920, height: 1080, frameRate: 30, frameDuration: 1 / 30, duration: 10, time: 0,
@@ -155,8 +169,10 @@ export function createAe() {
     get selectedLayers() { return this.layers.filter((l) => l.selected); },
     selectedProperties: [],
     openInViewer() {},
-    saveFrameToPng() {},
+    saveFrameToPng(t, file) { this.savedFrames.push(t); setTimeout(() => fs.writeFileSync(file.fsName, PNG), 5); },
+    savedFrames: [],
   };
+  comp.layers.addCamera = (name, center) => { const cam = new Camera(comp, name, center); comp.layers.unshift(cam); return cam; };
   const addLayer = (name, opts) => { const l = new Layer(comp, name, opts); comp.layers.push(l); return l; };
   const commands = [];
   const ctx = {
@@ -168,6 +184,7 @@ export function createAe() {
     BlendingMode: { NORMAL: 1, ADD: 2 },
     TrackMatteType: { NO_TRACK_MATTE: 0, ALPHA: 1, ALPHA_INVERTED: 2, LUMA: 3, LUMA_INVERTED: 4 },
     $: { global: {} },
+    File: class File { constructor(p) { this.fsName = p; } },
   };
   Object.setPrototypeOf(comp, ctx.CompItem.prototype);
   vm.createContext(ctx);

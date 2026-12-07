@@ -37,22 +37,29 @@ Mọi thay đổi Claude làm đều là một bước Undo (Cmd/Ctrl+Z).
 claude mcp add after-effects -- node "$(pwd)/server/index.js"
 ```
 
-## Tool (30)
+## Tool (33)
 | Nhóm | Tool |
 |---|---|
 | **Đọc** | `ae_get_project_info` · `ae_describe_comp` (toàn cảnh comp: layer, effect, animation, marker) · `ae_get_selection` (đang chọn gì trong timeline) · `ae_get_layer_properties` · `ae_get_keyframes` |
 | **Tạo** | `ae_create_comp` · `ae_add_text_layer` · `ae_add_shape_layer` · `ae_add_layer` (solid/null/adjustment/camera/light) · `ae_import_file` · `ae_add_mask` · `ae_add_markers` |
-| **Animate** | `ae_animate` (motion dựng sẵn: fade, slide, rise, pop, scale, rotate, blur, wipe, typewriter — vào/ra, có stagger, easing đã tinh chỉnh) · `ae_set_keyframes` · `ae_edit_keyframes` (xoá, dời, co giãn, đổi easing, đổi giá trị) · `ae_copy_animation` · `ae_set_expression` · `ae_audio_react` · `ae_apply_preset` (.ffx) |
+| **Animate** | `ae_camera_move` (dolly, truck, crane, orbit, shake; tự tạo camera) · `ae_animate` (motion dựng sẵn: fade, slide, rise, pop, scale, rotate, blur, wipe, typewriter — vào/ra, có stagger, easing đã tinh chỉnh) · `ae_set_keyframes` · `ae_edit_keyframes` (xoá, dời, co giãn, đổi easing, đổi giá trị) · `ae_copy_animation` · `ae_set_expression` · `ae_audio_react` · `ae_apply_preset` (.ffx) |
 | **Sửa** | `ae_set_property` · `ae_modify_layer` (kể cả track matte) · `ae_layer_action` (xoá, nhân bản, sắp xếp, nối tiếp, precompose) · `ae_add_effect` · `ae_find_fonts` |
 | **Kiểm tra & xuất** | `ae_preview_frame` (một frame hoặc dải frame để xem chuyển động) · `ae_find_expression_errors` · `ae_undo` · `ae_render` · `ae_save_project` |
-| **Tuỳ ý** | `ae_run_jsx` |
+| **Gộp & thử** | `ae_batch` (nhiều lệnh, một bước Undo) · `ae_try_change` (chụp frame trước/sau rồi tự hoàn tác, để so sánh phương án) |
+| **Tuỳ ý** | `ae_run_jsx` (tắt được) |
 
 MCP server gửi kèm hướng dẫn motion design (thời lượng, easing, stagger) cho Claude; panel dùng cùng hướng dẫn đó.
 
 `propertyPath` nhận tên hiển thị hoặc matchName; có thể bỏ `Transform` (vd `["Opacity"]`), và các group cấp layer (`Transform`, `Effects`, `Masks`, `Text`, `Contents`) chạy được cả trên AE không phải tiếng Anh.
 
+## Chế độ chỉ đọc, tắt script tuỳ ý
+- **Claude Desktop:** trong cài đặt extension có *Chế độ chỉ đọc* và *Cho phép chạy ExtendScript tuỳ ý*.
+- **Panel:** ⚙ → *Chỉ đọc* / *Cho phép chạy ExtendScript tuỳ ý*; đổi là có hiệu lực ngay ở tin nhắn sau.
+- Chỉ đọc chỉ để lại 8 tool xem: `ae_get_project_info`, `ae_describe_comp`, `ae_get_selection`, `ae_get_layer_properties`, `ae_get_keyframes`, `ae_find_expression_errors`, `ae_find_fonts`, `ae_preview_frame`. Các tool đều có annotation `readOnlyHint` của MCP.
+
 ## Biến môi trường
 - `AE_APP_NAME` — tên app AE (vd `Adobe After Effects 2026`); bỏ trống để tự tìm.
+- `AE_MCP_READONLY=true` — chế độ chỉ đọc. `AE_MCP_ALLOW_RUN_JSX=false` — bỏ `ae_run_jsx`.
 - `AE_TIMEOUT_MS` — thời gian chờ mặc định cho mỗi lệnh (120000). `ae_render` có `timeoutMinutes` riêng.
 
 ## Phát triển

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { createTools } from "../server/tools.js";
 import { buildScript, checkSyntax } from "../server/jsx.js";
 import { MentionRegistry, buildUserMessage, selectionRefs, suggestionRefs, leafProps } from "../panel/src/mentions.js";
@@ -104,6 +105,26 @@ await test("MCP HTTP: client MCP SDK thật list + call tool, sai token bị t�
   } finally {
     await mcp.close();
   }
+});
+
+// --- MCP server (stdio): chế độ chỉ đọc, tắt ae_run_jsx, annotation ---
+await test("MCP server: AE_MCP_READONLY / AE_MCP_ALLOW_RUN_JSX lọc tool, annotation readOnlyHint", async () => {
+  const connect = async (env) => {
+    const c = new Client({ name: "t", version: "1" });
+    await c.connect(new StdioClientTransport({ command: "node", args: [new URL("../server/index.js", import.meta.url).pathname], env: { ...process.env, AE_DRY_RUN: "1", ...env } }));
+    const { tools } = await c.listTools();
+    return { c, tools };
+  };
+  let { c, tools } = await connect({ AE_MCP_READONLY: "true" });
+  assert.equal(tools.length, 8);
+  assert.ok(tools.every((t) => t.annotations.readOnlyHint === true));
+  assert.match(c.getInstructions(), /READ-ONLY MODE/);
+  await c.close();
+  ({ c, tools } = await connect({ AE_MCP_ALLOW_RUN_JSX: "false" }));
+  assert.equal(tools.length, TOOL_COUNT - 1);
+  assert.ok(!tools.some((t) => t.name === "ae_run_jsx"));
+  assert.equal(tools.find((t) => t.name === "ae_animate").annotations.readOnlyHint, false);
+  await c.close();
 });
 
 // --- Claude Code ---
