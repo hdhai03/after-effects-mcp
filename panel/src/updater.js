@@ -1,5 +1,5 @@
 // Tự cập nhật panel từ GitHub Release: kiểm tra bản mới, tải Claude-AE-Panel-v*.zip, giải nén đè lên thư mục extension.
-// Dùng https của Node (CEP) để theo được redirect sang máy chủ tải file của GitHub và gửi token khi repo private.
+// Dùng https của Node (CEP) để theo được redirect sang máy chủ tải file của GitHub. Repo public nên không cần đăng nhập.
 import https from "https";
 import http from "http";
 import fs from "fs";
@@ -36,19 +36,17 @@ export function pickAssets(release) {
   };
 }
 
-function request(url, { token, accept = "application/vnd.github+json", hops = 0 } = {}) {
+function request(url, { accept = "application/vnd.github+json", hops = 0 } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     const lib = u.protocol === "http:" ? http : https;
     const headers = { "User-Agent": "claude-ae-panel", Accept: accept };
-    // Token chỉ gửi cho GitHub API, không gửi theo redirect sang máy chủ chứa file
-    if (token && (u.hostname === "api.github.com" || u.hostname === "127.0.0.1")) headers.Authorization = `Bearer ${token}`;
     const req = lib.get(u, { headers }, (res) => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
         res.resume();
         if (hops > 5) return reject(new Error("Quá nhiều lần chuyển hướng khi tải."));
         const next = new URL(res.headers.location, url).toString();
-        return resolve(request(next, { token: new URL(next).host === u.host ? token : null, accept, hops: hops + 1 }));
+        return resolve(request(next, { accept, hops: hops + 1 }));
       }
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
@@ -60,12 +58,10 @@ function request(url, { token, accept = "application/vnd.github+json", hops = 0 
 }
 
 /** @returns {Promise<{ version: string, tag: string, url: string, notes: string, assets: { panel: any, mcpb: any } }>} */
-export async function getLatestRelease({ token, apiBase = "https://api.github.com" } = {}) {
-  const r = await request(`${apiBase}/repos/${REPO}/releases/latest`, { token });
-  if (r.status === 404) {
-    throw new Error(token ? "Không tìm thấy bản phát hành (token có quyền đọc repo không?)." : "Không xem được bản phát hành: repo đang private. Nhập GitHub token trong Cài đặt.");
-  }
-  if (r.status === 401 || r.status === 403) throw new Error(`GitHub từ chối (${r.status}). Kiểm tra token trong Cài đặt.`);
+export async function getLatestRelease({ apiBase = "https://api.github.com" } = {}) {
+  const r = await request(`${apiBase}/repos/${REPO}/releases/latest`);
+  if (r.status === 404) throw new Error("Chưa có bản phát hành nào trên GitHub.");
+  if (r.status === 403 || r.status === 429) throw new Error("GitHub tạm giới hạn số lần kiểm tra. Thử lại sau ít phút.");
   if (r.status !== 200) throw new Error(`GitHub trả về lỗi ${r.status}.`);
   const rel = JSON.parse(r.body.toString("utf8"));
   return { version: rel.tag_name.replace(/^v/, ""), tag: rel.tag_name, url: rel.html_url, notes: rel.body || "", assets: pickAssets(rel) };
@@ -84,9 +80,9 @@ function copyDir(src, dst) {
 
 /**
  * Tải zip của panel và chép đè lên thư mục extension đang chạy.
- * @param {{ asset: { url: string, name: string }, extensionDir: string, token?: string, onProgress?: (s: string) => void }} opts
+ * @param {{ asset: { url: string, name: string }, extensionDir: string, onProgress?: (s: string) => void }} opts
  */
-export async function installPanelUpdate({ asset, extensionDir, token, onProgress = () => {} }) {
+export async function installPanelUpdate({ asset, extensionDir, onProgress = () => {} }) {
   if (!fs.existsSync(path.join(extensionDir, "CSXS", "manifest.xml")) || !fs.readFileSync(path.join(extensionDir, "CSXS", "manifest.xml"), "utf8").includes(BUNDLE_ID)) {
     throw new Error(`Không nhận ra thư mục panel (${extensionDir}); không cập nhật để tránh ghi nhầm chỗ.`);
   }
@@ -94,7 +90,7 @@ export async function installPanelUpdate({ asset, extensionDir, token, onProgres
     throw new Error("Panel đang chạy từ thư mục mã nguồn (bản dev): cập nhật bằng git pull + npm run install-panel.");
   }
   onProgress("Đang tải…");
-  const r = await request(asset.url, { token, accept: "application/octet-stream" });
+  const r = await request(asset.url, { accept: "application/octet-stream" });
   if (r.status !== 200) throw new Error(`Tải ${asset.name} lỗi ${r.status}.`);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ae-claude-update-"));
   const zip = path.join(tmp, asset.name);

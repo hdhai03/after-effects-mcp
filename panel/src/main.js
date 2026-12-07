@@ -16,7 +16,7 @@ const VERSION = pkg.version;
 const $ = (id) => document.getElementById(id);
 
 // ---------- Cài đặt (localStorage của panel) ----------
-const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "", readOnly: false, allowRunJsx: true, githubToken: "" };
+const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "", readOnly: false, allowRunJsx: true };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("ae-claude-settings") || "{}") };
 const saveSettings = () => localStorage.setItem("ae-claude-settings", JSON.stringify(settings));
 
@@ -349,7 +349,7 @@ refreshSelection();
 
 // ---------- Cài đặt + chat mới ----------
 const settingsEl = $("settings");
-const FIELDS = ["backend", "apiKey", "model", "effort", "claudePath", "ccModel", "readOnly", "allowRunJsx", "githubToken"];
+const FIELDS = ["backend", "apiKey", "model", "effort", "claudePath", "ccModel", "readOnly", "allowRunJsx"];
 const isCheck = (el) => el.type === "checkbox";
 
 function syncSettingsForm() {
@@ -407,7 +407,7 @@ function showBanner() {
 async function checkForUpdate(manual = false) {
   if (manual) updateStatus.textContent = "Đang kiểm tra…";
   try {
-    latest = await getLatestRelease({ token: settings.githubToken });
+    latest = await getLatestRelease();
     const newer = compareVersions(latest.version, VERSION) > 0;
     updateStatus.textContent = newer ? `Có bản mới v${latest.version}.` : `Đang dùng bản mới nhất (v${VERSION}).`;
     showBanner();
@@ -422,7 +422,7 @@ async function doUpdate() {
   const say = (t) => { if (btn) btn.textContent = t; };
   try {
     btn && (btn.disabled = true);
-    await installPanelUpdate({ asset: latest.assets.panel, extensionDir: extensionDir(), token: settings.githubToken, onProgress: say });
+    await installPanelUpdate({ asset: latest.assets.panel, extensionDir: extensionDir(), onProgress: say });
     say("Xong, đang tải lại…");
     setTimeout(() => location.reload(), 600);
   } catch (e) {

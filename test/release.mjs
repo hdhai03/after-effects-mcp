@@ -45,7 +45,6 @@ const server = http.createServer((req, res) => {
   seen.push({ url: req.url, auth: req.headers.authorization || null, accept: req.headers.accept });
   const base = `http://127.0.0.1:${server.address().port}`;
   if (req.url === "/repos/hdhai03/after-effects-mcp/releases/latest") {
-    if (req.headers.authorization !== "Bearer tok") { res.writeHead(404); return res.end("{}"); }
     res.writeHead(200, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({
       tag_name: "v99.0.0",
@@ -62,11 +61,15 @@ const server = http.createServer((req, res) => {
   res.writeHead(404);
   res.end();
 });
+// Chưa có release → báo rõ
+const empty = http.createServer((req, res) => { res.writeHead(404); res.end("{}"); });
+await new Promise((r) => empty.listen(0, "127.0.0.1", r));
+await assert.rejects(getLatestRelease({ apiBase: `http://127.0.0.1:${empty.address().port}` }), /Chưa có bản phát hành/);
+empty.close();
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const apiBase = `http://127.0.0.1:${server.address().port}`;
 try {
-  await assert.rejects(getLatestRelease({ apiBase }), /repo đang private/);
-  const rel = await getLatestRelease({ apiBase, token: "tok" });
+  const rel = await getLatestRelease({ apiBase });
   assert.equal(rel.version, "99.0.0");
   assert.equal(rel.assets.panel.name, "Claude-AE-Panel-v99.0.0.zip");
 
@@ -75,10 +78,11 @@ try {
   fs.cpSync(installed, ext, { recursive: true });
   fs.writeFileSync(path.join(ext, "dist/panel.js"), "// bản cũ");
   const steps = [];
-  await installPanelUpdate({ asset: rel.assets.panel, extensionDir: ext, token: "tok", onProgress: (s) => steps.push(s) });
+  await installPanelUpdate({ asset: rel.assets.panel, extensionDir: ext, onProgress: (s) => steps.push(s) });
   assert.equal(fs.readFileSync(path.join(ext, "dist/panel.js"), "utf8"), fs.readFileSync(path.join(installed, "dist/panel.js"), "utf8"));
   assert.deepEqual(steps, ["Đang tải…", "Đang giải nén…", "Đang cài…"]);
   assert.equal(seen.find((s) => s.url === "/asset/2").accept, "application/octet-stream");
+  assert.ok(seen.every((s) => s.auth === null), "không gửi thông tin đăng nhập nào");
   console.log("ok - panel tìm thấy bản mới, tải (qua chuyển hướng) và cài đè lên bản cũ");
 
   await assert.rejects(installPanelUpdate({ asset: rel.assets.panel, extensionDir: tmp }), /Không nhận ra thư mục panel/);

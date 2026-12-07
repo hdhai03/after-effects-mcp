@@ -19,7 +19,7 @@ MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effect
   - `mentions.js` — `@mention` → khối `<ae_context>` / `<ae_mentions>` (comp, index layer, `propertyPath`) gửi kèm tin nhắn. Không phụ thuộc DOM.
   - `backends/api.js` — `@anthropic-ai/sdk` (browser, `dangerouslyAllowBrowser`), vòng lặp tool tự viết, `eager_input_streaming` + tự validate input bằng zod, `fallbacks: "default"`.
   - `backends/claude-code.js` — mỗi lượt chạy `claude -p --output-format stream-json`, `--resume` để giữ hội thoại; PATH lấy từ login shell (app GUI trên macOS không có PATH của shell).
-  - `updater.js` — tự cập nhật từ GitHub Release (`releases/latest`, asset `Claude-AE-Panel-v*.zip`), dùng `https` của Node (theo redirect, token chỉ gửi cho api.github.com), giải nén bằng `unzip`/`tar`, chép đè lên thư mục extension (`getSystemPath("extension")`) rồi `location.reload()`. Repo public nên không cần token; ô GitHub token trong Cài đặt chỉ dùng nếu repo về lại private. Không cập nhật thư mục lạ hoặc bản dev.
+  - `updater.js` — tự cập nhật từ GitHub Release (`releases/latest`, asset `Claude-AE-Panel-v*.zip`), dùng `https` của Node (theo redirect, không cần đăng nhập vì repo public), giải nén bằng `unzip`/`tar`, chép đè lên thư mục extension (`getSystemPath("extension")`) rồi `location.reload()`. Không cập nhật thư mục lạ hoặc bản dev.
   - `mcp-http.js` — MCP server HTTP tối giản (JSON-RPC, không SSE) trên 127.0.0.1 + Bearer token cho Claude Code.
 
 ## Quy tắc khi sửa
@@ -50,5 +50,6 @@ MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effect
 - v1.3.0 (tham khảo các MCP motion khác: Dakkshin/a-y-ibrahim/TheLlamainator after-effects-mcp, kumoproductions/mcp-aftereffects, dha-aa/ae-motion, rive-mcp, blender-mcp): 30 tool — thêm `ae_describe_comp`, `ae_get_selection`, `ae_get_keyframes`, `ae_edit_keyframes`, `ae_animate`, `ae_copy_animation`, `ae_add_markers`, `ae_add_mask`, `ae_find_expression_errors`, `ae_apply_preset`, `ae_find_fonts`, `ae_audio_react`, `ae_undo`; preview nhiều frame; `sequence`; track matte; hướng dẫn motion trong MCP instructions.
 - v1.4.0: `ae_camera_move`, `ae_batch`, `ae_try_change`; chế độ chỉ đọc + tắt `ae_run_jsx` (MCP server và panel); annotation `readOnlyHint`.
 - v1.5.0: bản phát hành build sẵn trên GitHub Releases (`.mcpb` + zip panel có script cài), nút cập nhật trong panel.
+- v1.5.1: repo chuyển sang public; bỏ ô GitHub token và mọi xử lý token trong bộ cập nhật của panel.
 - Chưa kiểm chứng trên AE thật: tự cập nhật panel (đường dẫn `getSystemPath("extension")`, quyền ghi thư mục extension); camera Point of Interest = `"ADBE Anchor Point"` của camera, `setRovingAtKey` cho orbit; matchName/index tham số của Gaussian Blur, Linear Wipe; tên menu "Convert Audio to Keyframes" (chỉ AE tiếng Anh); lệnh Undo id 16; đường dẫn thư mục Presets.
 - Chưa được kiểm thử trên After Effects thật — khi có lỗi thực tế, sửa và ghi chú ở đây.
