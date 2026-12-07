@@ -1,0 +1,8 @@
+test/
+dist/
+*.mcpb
+.git/
+CLAUDE.md
+README.md
+.gitignore
+.DS_Store
