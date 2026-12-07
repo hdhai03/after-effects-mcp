@@ -4,6 +4,7 @@
 /dist/
 /panel/
 /scripts/
+/.github/
 *.mcpb
 .git/
 CLAUDE.md

@@ -1,0 +1,58 @@
+# Tự tạo GitHub Release khi main có version mới (package.json) chưa có tag tương ứng:
+# chạy test, build .mcpb + zip panel, tạo release v<version> và đính kèm 2 file.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Đọc version
+        id: v
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Đã có release v$VERSION, bỏ qua."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.v.outputs.exists == 'false'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cài và test
+        if: steps.v.outputs.exists == 'false'
+        run: |
+          npm ci
+          npm test
+
+      - name: Build file phát hành
+        if: steps.v.outputs.exists == 'false'
+        run: |
+          npm run release:build
+          npm run test:release
+
+      - name: Tạo release
+        if: steps.v.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          gh release create "v$VERSION" dist/release/* \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
+            --notes-file .github/release-notes.md
