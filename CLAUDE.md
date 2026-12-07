@@ -1,32 +1,44 @@
 # After Effects MCP
 
-MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effects trên **macOS**. Đóng gói thành Claude Desktop extension (`.mcpb`).
+MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effects trên **macOS**, đóng gói thành Claude Desktop extension (`.mcpb`); và panel CEP chat với Claude ngay trong AE (macOS + Windows).
 
 ## Kiến trúc
-- `server/index.js` — MCP server (`@modelcontextprotocol/sdk` + `zod@3`). Mỗi tool sinh một đoạn ExtendScript, nối sau `server/runtime.jsx`, ghi ra file `.jsx` tạm, rồi chạy:
+- `server/tools.js` — **danh sách tool dùng chung** (`createTools(ctx)`): mỗi tool có zod shape + handler sinh ExtendScript và gọi `ctx.runJsx`. MCP server và panel đều dùng file này.
+- `server/jsx.js` — `buildScript` (runtime + undo group + bắt lỗi; ghi kết quả ra file hoặc `return` chuỗi JSON cho evalScript; `undoName: null` = không mở undo group), `unwrapResult`, `checkSyntax` (ES3 bằng acorn).
+- `server/index.js` — MCP server (`@modelcontextprotocol/sdk` + `zod@3`). Ghi script ra file `.jsx` tạm rồi chạy:
   `osascript -e 'tell application "Adobe After Effects 20xx" to DoScriptFile "<path>"'`
 - Script trong AE bọc code trong `app.beginUndoGroup` và ghi kết quả `{ok, result | error, line}` ra file JSON tạm; server đọc file đó.
 - `server/runtime.jsx` — helper ExtendScript dùng chung: `__aeJson` (AE không có JSON), `findComp`, `findLayer`, `findProp` (có bí danh matchName cho group cấp layer, cho phép bỏ `Transform`), `rgb`, `toAeValue`, `propValue`, `dumpProp`, `layerInfo`. Lỗi "không tìm thấy" luôn kèm danh sách tên hợp lệ để Claude tự sửa.
 - osascript được bọc `with timeout` (AppleScript mặc định chỉ chờ 120s); `runJsx(body, { timeoutMs })` cho lệnh dài.
 - Tên app AE: tự dò trong `/Applications`, hoặc env `AE_APP_NAME` (map từ `user_config.ae_app_name` trong `manifest.json`).
+- `panel/` — extension CEP (`CSXS/manifest.xml`, AE 22+, `--enable-nodejs --mixed-context`). `panel/src` được esbuild bundle thành `panel/dist/panel.js` (IIFE, platform browser, module Node để external và lấy bằng `require` của CEP — **không dùng tiền tố `node:`** trong code panel/`server/tools.js`, Node của CEP cũ không hỗ trợ).
+  - `ae.js` — `runJsx` qua `window.__adobe_cep__.evalScript` (xếp hàng tuần tự), `getSelection`, `listLayers`.
+  - `mentions.js` — `@mention` → khối `<ae_context>` / `<ae_mentions>` (comp, index layer, `propertyPath`) gửi kèm tin nhắn. Không phụ thuộc DOM.
+  - `backends/api.js` — `@anthropic-ai/sdk` (browser, `dangerouslyAllowBrowser`), vòng lặp tool tự viết, `eager_input_streaming` + tự validate input bằng zod, `fallbacks: "default"`.
+  - `backends/claude-code.js` — mỗi lượt chạy `claude -p --output-format stream-json`, `--resume` để giữ hội thoại; PATH lấy từ login shell (app GUI trên macOS không có PATH của shell).
+  - `mcp-http.js` — MCP server HTTP tối giản (JSON-RPC, không SSE) trên 127.0.0.1 + Bearer token cho Claude Code.
 
 ## Quy tắc khi sửa
 - Code chạy trong AE là **ExtendScript = ES3**: không `let/const`, arrow function, template literal, `JSON`, `Array.prototype.map/forEach/indexOf`… Template literal chỉ được dùng ở phía Node để ghép chuỗi.
 - Luôn nhúng giá trị từ người dùng vào JSX bằng `L(v)` (= `JSON.stringify`), không nối chuỗi thô.
 - Ưu tiên matchName (`"ADBE Transform Group"`, `"ADBE Position"`…) để chạy được trên AE khác ngôn ngữ.
 - Sau khi `addProperty` trên shape layer, lấy lại reference từ layer (reference cũ có thể bị vô hiệu).
-- Thêm tool mới: cập nhật cả mảng `tools` trong `manifest.json`, và thêm một lệnh gọi mẫu vào `test/dry-run.mjs` (test sẽ fail nếu thiếu).
+- Thêm tool mới: thêm vào `server/tools.js` (tự có ở cả MCP server và panel), cập nhật mảng `tools` trong `manifest.json`, thêm lệnh gọi mẫu vào `test/dry-run.mjs` (test fail nếu thiếu) và sửa số lượng tool (17) trong `test/panel.mjs`, `test/pack.mjs`.
 - Không ghi ký tự U+2028/U+2029 thật vào file JSX — dùng escape `\u2028`.
-- Tăng `version` trong cả `manifest.json` và `package.json` khi phát hành.
+- Tăng `version` trong `manifest.json`, `package.json` và `panel/CSXS/manifest.xml` khi phát hành.
 
 ## Lệnh
 - `npm install`
 - `npm test` — dry run (`AE_DRY_RUN=1`): gọi mọi tool, parse JSX sinh ra bằng acorn `ecmaVersion: 3` (bắt let/const/arrow…), kiểm tra manifest khớp danh sách tool và version khớp package.json. Không cần AE.
 - `npm run validate` — kiểm tra `manifest.json`.
-- `npm run pack` — build `dist/After-Effects-MCP.mcpb` (bấm đúp để cài lại vào Claude Desktop).
+- `npm run pack` — build `dist/After-Effects-MCP.mcpb` (bấm đúp để cài lại vào Claude Desktop). `npm run test:pack` kiểm tra server trong gói chạy được.
+- `.mcpbignore`: thư mục gốc phải có `/` ở đầu (`/dist/`). Viết `dist/` trần sẽ loại luôn `node_modules/@modelcontextprotocol/sdk/dist` → server trong `.mcpb` không chạy (lỗi của v1.0–1.1).
+- `npm run test:ui` — panel trong Chromium (Playwright có sẵn) với CEP giả + Claude API giả lập.
+- `npm run install-panel` — build + cài panel vào thư mục CEP, bật PlayerDebugMode (`AE_CEP_DIR` để đổi thư mục, `--no-debug-mode`).
 - Chạy thật: mở AE, bật *Settings → Scripting & Expressions → Allow Scripts to Write Files and Access Network*, cho phép quyền Automation khi macOS hỏi.
 
 ## Trạng thái
 - v1.0.0: 12 tool (project info, comp, text, shape, solid/null/adjustment/camera/light, keyframes + easing, expression, effect, modify layer, preview frame, render, run_jsx).
 - v1.1.0: thêm `ae_set_property`, `ae_get_layer_properties`, `ae_layer_action`, `ae_import_file`, `ae_save_project`; render chỉ render comp được chọn + timeout dài; easing `hold`; màu `#RGB`; text `\n` → `\r`; lỗi có gợi ý tên hợp lệ; test kiểm tra ES3.
+- v1.2.0: panel chat trong AE (backend Claude Code hoặc API key), @mention layer/effect/property; tách `server/tools.js` dùng chung; sửa `.mcpbignore` làm hỏng gói `.mcpb`.
 - Chưa được kiểm thử trên After Effects thật — khi có lỗi thực tế, sửa và ghi chú ở đây.

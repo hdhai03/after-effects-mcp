@@ -1,0 +1,119 @@
+// Test phần logic của panel chạy được bằng Node (không cần AE / CEP).
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { createTools } from "../server/tools.js";
+import { buildScript, checkSyntax } from "../server/jsx.js";
+import { MentionRegistry, buildUserMessage, selectionRefs, suggestionRefs, leafProps } from "../panel/src/mentions.js";
+import { startMcpHttpServer } from "../panel/src/mcp-http.js";
+import { buildClaudeArgs } from "../panel/src/backends/claude-code.js";
+import { toolJsonSchema } from "../panel/src/schema.js";
+
+const RUNTIME = fs.readFileSync(new URL("../server/runtime.jsx", import.meta.url), "utf8");
+let passed = 0;
+const test = async (name, fn) => { await fn(); passed++; console.log("ok -", name); };
+
+// --- Mention ---
+const selection = {
+  comp: "Main", time: 1.5,
+  layers: [{ index: 3, name: "Title", type: "ADBE Text Layer" }, { index: 5, name: "BG", type: "ADBE AV Layer" }],
+  props: [
+    { kind: "group", name: "Effects", matchName: "ADBE Effect Parade", path: ["ADBE Effect Parade"], layerIndex: 3, layerName: "Title" },
+    { kind: "effect", name: "Glow", matchName: "ADBE Glo2", path: ["ADBE Effect Parade", "Glow"], layerIndex: 3, layerName: "Title" },
+  ],
+};
+
+await test("leafProps bỏ group cha khi đã chọn mục con", () => {
+  assert.deepEqual(leafProps(selection.props).map((p) => p.name), ["Glow"]);
+});
+
+await test("selectionRefs: effect đang chọn + layer chưa có property nào được chọn", () => {
+  const refs = selectionRefs(selection);
+  assert.deepEqual(refs.map((r) => [r.kind, r.name]), [["effect", "Glow"], ["layer", "BG"]]);
+});
+
+await test("buildUserMessage gắn ngữ cảnh và chỉ các mention còn trong text", () => {
+  const reg = new MentionRegistry();
+  const [glow, bg] = selectionRefs(selection);
+  assert.equal(reg.add(glow), "Title/Glow");
+  assert.equal(reg.add(bg), "BG");
+  const msg = buildUserMessage("Tăng @Title/Glow lên 2 lần", selection, reg);
+  assert.match(msg, /<ae_context>\nComp đang mở: "Main" \(playhead 1.50s\)/);
+  assert.match(msg, /propertyPath: \["ADBE Effect Parade","Glow"\]/);
+  assert.doesNotMatch(msg, /@BG =/);
+  assert.ok(msg.endsWith("Tăng @Title/Glow lên 2 lần"));
+});
+
+await test("nhãn trùng tên nhưng khác layer thì thêm #index", () => {
+  const reg = new MentionRegistry();
+  assert.equal(reg.add({ kind: "layer", comp: "Main", index: 1, name: "Text" }), "Text");
+  assert.equal(reg.add({ kind: "layer", comp: "Main", index: 2, name: "Text" }), "Text#2");
+  assert.equal(reg.add({ kind: "layer", comp: "Main", index: 1, name: "Text" }), "Text");
+  const used = reg.used("so sánh @Text#2 với @Text").map(([l]) => l);
+  assert.deepEqual(used.sort(), ["Text", "Text#2"]);
+});
+
+await test("suggestionRefs lọc theo chuỗi gõ, gồm cả effect", () => {
+  const list = { comp: "Main", layers: [{ index: 1, name: "Logo", type: "x", effects: [{ name: "Drop Shadow", matchName: "ADBE Drop Shadow" }] }, { index: 2, name: "BG", type: "x", effects: [] }] };
+  assert.deepEqual(suggestionRefs(list, "sha").map((r) => r.name), ["Drop Shadow"]);
+  assert.equal(suggestionRefs(list, "").length, 3);
+});
+
+// --- Tool schema ---
+await test("mọi tool chuyển được sang JSON Schema dạng object", () => {
+  const tools = createTools({ runJsx: async () => ({}), workDir: os.tmpdir() });
+  assert.equal(tools.length, 17);
+  for (const t of tools) {
+    const js = toolJsonSchema(t.shape);
+    assert.equal(js.type, "object", t.name);
+    assert.ok(!JSON.stringify(js).includes('"$ref"'), t.name);
+  }
+});
+
+// --- MCP endpoint HTTP cho Claude Code ---
+await test("MCP HTTP: client MCP SDK thật list + call tool, sai token bị từ chối", async () => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-panel-test-"));
+  const scripts = [];
+  const runJsx = async (body, { undoName = "Claude" } = {}) => {
+    const s = buildScript(RUNTIME, body, { undoName });
+    await checkSyntax(s);
+    scripts.push(s);
+    return { fake: true };
+  };
+  const tools = createTools({ runJsx, workDir, dryRun: true });
+  const mcp = await startMcpHttpServer({ tools, name: "after-effects", version: "test" });
+  try {
+    const client = new Client({ name: "t", version: "1" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(mcp.url), { requestInit: { headers: { Authorization: `Bearer ${mcp.token}` } } }));
+    const { tools: listed } = await client.listTools();
+    assert.equal(listed.length, 17);
+    const r = await client.callTool({ name: "ae_create_comp", arguments: { name: "Tết" } });
+    assert.ok(!r.isError, JSON.stringify(r));
+    assert.match(scripts.at(-1), /addComp\("Tết", 1920, 1080/); // giá trị mặc định của zod được điền
+    const bad = await client.callTool({ name: "ae_create_comp", arguments: { width: 5 } });
+    assert.ok(bad.isError);
+    assert.match(bad.content[0].text, /name/);
+    await client.close();
+
+    const res = await fetch(mcp.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer sai" }, body: "{}" });
+    assert.equal(res.status, 401);
+  } finally {
+    await mcp.close();
+  }
+});
+
+// --- Claude Code ---
+await test("buildClaudeArgs", () => {
+  const a = buildClaudeArgs({ mcpConfigFile: "/t/m.json", systemPromptFile: "/t/s.txt", sessionId: "abc", model: "opus" });
+  const s = a.join(" ");
+  for (const f of ["-p", "--output-format stream-json", "--verbose", "--include-partial-messages", "--mcp-config /t/m.json", "--strict-mcp-config", "--allowedTools mcp__after-effects", "--append-system-prompt-file /t/s.txt", "--model opus", "--resume abc"]) {
+    assert.ok(s.includes(f), f);
+  }
+  assert.equal(a[a.indexOf("--tools") + 1], "");
+  assert.ok(!buildClaudeArgs({ mcpConfigFile: "m", systemPromptFile: "s", restrictTools: false }).includes("--tools"));
+});
+
+console.log(`\n${passed} test panel ok`);

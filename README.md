@@ -1,8 +1,32 @@
 # After Effects MCP
 
-Cho Claude điều khiển Adobe After Effects trên macOS: tạo comp, layer, keyframe, expression, effect, xem trước frame và render.
+Cho Claude điều khiển Adobe After Effects: tạo comp, layer, keyframe, expression, effect, xem trước frame và render.
+Có hai cách dùng:
+- **MCP server** cho Claude Desktop / Claude Code (macOS).
+- **Panel chat trong After Effects** (macOS và Windows): chat với Claude ngay trong AE, gõ `@` hoặc chọn layer/effect trong timeline để nhắc tới chúng.
 
-## Cài
+## Panel chat trong After Effects
+<img src="docs/panel-mention.png" width="280" alt="Gõ @ để chọn layer/effect"> <img src="docs/panel-chat.png" width="280" alt="Claude gọi tool và trả lời">
+
+Cần After Effects 2022 trở lên.
+
+1. `npm install && npm run install-panel` — build panel, chép vào thư mục extension CEP của Adobe và bật `PlayerDebugMode` (cho phép extension chưa ký).
+2. Khởi động lại AE → **Window → Extensions → Claude**.
+3. Bấm ⚙ chọn cách kết nối:
+   - **Claude Code (gói Pro/Max)**: cần [Claude Code](https://claude.com/claude-code) đã cài và đăng nhập (chạy `claude` một lần trong Terminal). Panel tự tìm lệnh `claude`; nếu không thấy, nhập đường dẫn trong Cài đặt. Không tốn thêm tiền API.
+   - **API key**: nhập key từ [Claude Console](https://platform.claude.com); tính tiền theo token, tách khỏi gói claude.ai. Key được lưu trong panel trên máy bạn. Mặc định dùng `claude-opus-5-5`, có chọn mức effort; đã bật dự phòng phía server (`fallbacks: "default"`) để khi bộ lọc an toàn từ chối, API tự chạy lại trên model khác.
+
+**Nhắc tới layer/effect:**
+- Gõ `@` → danh sách layer và effect của comp đang mở → ↑↓ + Enter để chèn.
+- Hoặc chọn layer / effect / property trong timeline: chúng hiện ở thanh **Đang chọn** phía trên ô chat, bấm để chèn.
+- Mỗi tin nhắn gửi kèm comp đang mở, playhead, selection hiện tại và vị trí chính xác (comp, index layer, `propertyPath`) của từng mention, nên Claude không phải đoán theo tên.
+- Bấm vào mention trong khung chat để chọn lại layer đó trong AE.
+
+Mọi thay đổi Claude làm đều là một bước Undo (Cmd/Ctrl+Z).
+
+**Cách hoạt động:** panel chạy lệnh trong AE bằng `evalScript` của CEP, không qua osascript. Với Claude Code, panel mở một MCP endpoint HTTP trên `127.0.0.1`, có token bảo vệ, rồi chạy `claude -p` trỏ vào đó; Claude Code chỉ được dùng các tool AE (`--tools ""`), không có Bash hay Edit. Cả hai cách dùng chung 17 tool với MCP server.
+
+## MCP server cho Claude Desktop (macOS)
 1. `npm install && npm run pack`
 2. Bấm đúp `dist/After-Effects-MCP.mcpb` → Install trong Claude Desktop.
 3. Trong AE: *Settings → Scripting & Expressions →* bật **Allow Scripts to Write Files and Access Network**.
@@ -41,5 +65,7 @@ claude mcp add after-effects -- node "$(pwd)/server/index.js"
 - `AE_TIMEOUT_MS` — thời gian chờ mặc định cho mỗi lệnh (120000). `ae_render` có `timeoutMinutes` riêng.
 
 ## Phát triển
-- `npm test` — dry run: gọi mọi tool, parse JSX sinh ra theo chuẩn **ES3** (acorn), và kiểm tra `manifest.json` khớp danh sách tool.
-- `npm run validate`, `npm run pack`.
+- `npm test` — dry run mọi tool (parse JSX theo chuẩn **ES3**), kiểm tra `manifest.json`; test logic panel (mention, MCP endpoint HTTP với client MCP SDK thật, tham số Claude Code).
+- `npm run test:ui` — build panel rồi chạy trong Chromium với CEP giả và Claude API giả lập: gõ `@`, gửi tin, vòng gọi tool.
+- `npm run test:pack` — build `.mcpb`, giải nén và khởi động server bên trong.
+- `npm run build:panel`, `npm run install-panel`, `npm run validate`, `npm run pack`.

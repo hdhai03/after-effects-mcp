@@ -1,21 +1,28 @@
 {
   "name": "ae-mcp",
-  "version": "1.1.0",
-  "description": "MCP server điều khiển Adobe After Effects trên macOS",
+  "version": "1.2.0",
+  "description": "MCP server và panel chat Claude cho Adobe After Effects",
   "main": "server/index.js",
   "scripts": {
-    "test": "node test/dry-run.mjs",
+    "test": "node test/dry-run.mjs && node test/panel.mjs",
+    "test:ui": "npm run build:panel && node test/panel-ui.mjs",
+    "build:panel": "node scripts/build-panel.mjs",
+    "install-panel": "npm run build:panel && node scripts/install-panel.mjs",
     "pack": "mkdir -p dist && npx -y @anthropic-ai/mcpb pack . dist/After-Effects-MCP.mcpb",
-    "validate": "npx -y @anthropic-ai/mcpb validate manifest.json"
+    "validate": "npx -y @anthropic-ai/mcpb validate manifest.json",
+    "test:pack": "npm run pack && node test/pack.mjs"
   },
   "author": "Hoàng Đức Hải",
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "zod": "^3.25.76"
+    "zod": "^3.25.76",
+    "zod-to-json-schema": "^3.25.2"
   },
   "type": "module",
   "devDependencies": {
-    "acorn": "^8.19.0"
+    "@anthropic-ai/sdk": "^1.17.0",
+    "acorn": "^8.19.0",
+    "esbuild": "^0.28.2"
   }
 }

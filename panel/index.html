@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>Claude</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="app">
+    <header>
+      <span class="title">Claude</span>
+      <span id="backend-badge" class="badge"></span>
+      <span class="spacer"></span>
+      <button id="new-chat" class="icon" title="Cuộc trò chuyện mới">＋</button>
+      <button id="toggle-settings" class="icon" title="Cài đặt">⚙</button>
+    </header>
+
+    <section id="settings" hidden>
+      <label>Kết nối
+        <select id="s-backend">
+          <option value="claude-code">Claude Code (gói Pro/Max)</option>
+          <option value="api">API key (Claude Console)</option>
+        </select>
+      </label>
+      <div data-for="api">
+        <label>API key <input id="s-apiKey" type="password" placeholder="sk-ant-…" autocomplete="off" /></label>
+        <label>Model <input id="s-model" placeholder="claude-opus-5-5" /></label>
+        <label>Mức suy nghĩ (effort)
+          <select id="s-effort">
+            <option value="low">low — nhanh, rẻ</option>
+            <option value="medium">medium (mặc định)</option>
+            <option value="high">high</option>
+            <option value="xhigh">xhigh</option>
+          </select>
+        </label>
+        <p class="hint">Key được lưu trong panel trên máy này. Tính tiền theo token trên tài khoản Claude Console, tách khỏi gói claude.ai.</p>
+      </div>
+      <div data-for="claude-code">
+        <label>Đường dẫn lệnh <code>claude</code> <input id="s-claudePath" placeholder="tự tìm" /></label>
+        <label>Model <input id="s-ccModel" placeholder="mặc định của Claude Code" /></label>
+        <p class="hint">Cần cài Claude Code và đăng nhập một lần bằng lệnh <code>claude</code> trong Terminal.</p>
+      </div>
+      <button id="close-settings">Xong</button>
+    </section>
+
+    <main id="log">
+      <div class="empty">
+        <p><b>Chat với Claude ngay trong After Effects.</b></p>
+        <p>Gõ <kbd>@</kbd> để nhắc tới layer hoặc effect, hoặc chọn chúng trong timeline rồi bấm vào thẻ bên dưới.</p>
+      </div>
+    </main>
+
+    <div id="selection"></div>
+
+    <div id="composer">
+      <div id="mention-popup" hidden></div>
+      <textarea id="input" rows="3" placeholder="Nhắn Claude… (@ để nhắc layer/effect · Enter gửi · Shift+Enter xuống dòng)"></textarea>
+      <button id="send" class="primary">Gửi</button>
+    </div>
+  </div>
+  <script src="./dist/panel.js"></script>
+</body>
+</html>

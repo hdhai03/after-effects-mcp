@@ -1,8 +1,18 @@
-test/
-dist/
+# Dấu / ở đầu: chỉ thư mục ở gốc project (không được viết "dist/" trần —
+# nó sẽ loại luôn node_modules/@modelcontextprotocol/sdk/dist và server không chạy).
+/test/
+/dist/
+/panel/
+/scripts/
 *.mcpb
 .git/
 CLAUDE.md
 README.md
 .gitignore
 .DS_Store
+# Chỉ dùng để build/test panel, server không cần
+node_modules/esbuild/
+node_modules/@esbuild/
+node_modules/@anthropic-ai/
+node_modules/acorn/
+/docs/
