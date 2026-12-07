@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { buildScript, unwrapResult, checkSyntax } from "./jsx.js";
 import { createTools } from "./tools.js";
+import { MOTION_GUIDE } from "./tools-motion.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs";
@@ -77,7 +78,10 @@ async function runJsx(body, { undoName = "Claude MCP", timeoutMs } = {}) {
 }
 
 const fail = (e) => ({ isError: true, content: [{ type: "text", text: String(e.message || e) }] });
-const server = new McpServer({ name: "after-effects", version: PKG.version });
+const INSTRUCTIONS = `Controls the Adobe After Effects project that is open on this Mac. Read before you change: ae_describe_comp for an existing comp, ae_get_selection when the user says "this layer". Every tool call is one undo step (ae_undo reverts). ExtendScript for ae_run_jsx is ES3.
+
+${MOTION_GUIDE}`;
+const server = new McpServer({ name: "after-effects", version: PKG.version }, { instructions: INSTRUCTIONS });
 for (const t of createTools({ runJsx, workDir: WORK, dryRun: DRY_RUN })) {
   server.tool(t.name, t.description, t.shape, async (args) => {
     try { return await t.handler(args); } catch (e) { return fail(e); }

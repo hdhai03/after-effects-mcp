@@ -1,6 +1,7 @@
 // Test phần logic của panel chạy được bằng Node (không cần AE / CEP).
 import assert from "node:assert/strict";
 import fs from "node:fs";
+const TOOL_COUNT = JSON.parse(fs.readFileSync(new URL("../manifest.json", import.meta.url), "utf8")).tools.length;
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -65,7 +66,7 @@ await test("suggestionRefs lọc theo chuỗi gõ, gồm cả effect", () => {
 // --- Tool schema ---
 await test("mọi tool chuyển được sang JSON Schema dạng object", () => {
   const tools = createTools({ runJsx: async () => ({}), workDir: os.tmpdir() });
-  assert.equal(tools.length, 17);
+  assert.equal(tools.length, TOOL_COUNT);
   for (const t of tools) {
     const js = toolJsonSchema(t.shape);
     assert.equal(js.type, "object", t.name);
@@ -89,7 +90,7 @@ await test("MCP HTTP: client MCP SDK thật list + call tool, sai token bị t�
     const client = new Client({ name: "t", version: "1" });
     await client.connect(new StreamableHTTPClientTransport(new URL(mcp.url), { requestInit: { headers: { Authorization: `Bearer ${mcp.token}` } } }));
     const { tools: listed } = await client.listTools();
-    assert.equal(listed.length, 17);
+    assert.equal(listed.length, TOOL_COUNT);
     const r = await client.callTool({ name: "ae_create_comp", arguments: { name: "Tết" } });
     assert.ok(!r.isError, JSON.stringify(r));
     assert.match(scripts.at(-1), /addComp\("Tết", 1920, 1080/); // giá trị mặc định của zod được điền

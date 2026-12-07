@@ -5,6 +5,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { execFile } from "child_process";
+import { addMotionTools } from "./tools-motion.js";
 
 const L = (v) => JSON.stringify(v); // nhúng giá trị JS thành literal ExtendScript an toàn
 const expandHome = (p) => p.replace(/^~(?=$|[\\/])/, os.homedir());
@@ -225,21 +226,7 @@ export function createTools(ctx) {
     if (${L(a.clearExisting)}) while (p.numKeys > 0) p.removeKey(1);
     var kfs = ${L(a.keyframes)}, mode = ${L(a.easing)}, inf = ${a.influence};
     for (var i = 0; i < kfs.length; i++) p.setValueAtTime(kfs[i].time, toAeValue(p, kfs[i].value));
-    var dims = 1, t = p.propertyValueType;
-    if (t === PropertyValueType.TwoD) dims = 2; else if (t === PropertyValueType.ThreeD) dims = 3;
-    for (var i = 0; i < kfs.length; i++) {
-      var idx = p.nearestKeyIndex(kfs[i].time);
-      if (mode === "linear") { p.setInterpolationTypeAtKey(idx, KeyframeInterpolationType.LINEAR); continue; }
-      if (mode === "hold") { p.setInterpolationTypeAtKey(idx, KeyframeInterpolationType.HOLD); continue; }
-      var easeOn = new KeyframeEase(0, inf), lin = new KeyframeEase(0, 0.1);
-      var inE = [], outE = [];
-      for (var d = 0; d < dims; d++) {
-        inE.push(mode === "easeOut" ? lin : easeOn);
-        outE.push(mode === "easeIn" ? lin : easeOn);
-      }
-      p.setInterpolationTypeAtKey(idx, KeyframeInterpolationType.BEZIER);
-      p.setTemporalEaseAtKey(idx, inE, outE);
-    }
+    for (var i = 0; i < kfs.length; i++) __applyEase(p, p.nearestKeyIndex(kfs[i].time), mode, inf);
     return { property: p.name, numKeys: p.numKeys };
   `)
       )
@@ -356,7 +343,7 @@ export function createTools(ctx) {
   // 11. Chỉnh layer
   def(
     "ae_modify_layer",
-    "Đổi các thuộc tính cơ bản của layer: tên, in/out point, start time, parent, 3D, blend mode, đổi text, enabled, solo, locked, motion blur, shy.",
+    "Đổi các thuộc tính cơ bản của layer: tên, in/out point, start time, parent, 3D, blend mode, track matte, đổi text, enabled, solo, locked, motion blur, shy.",
     {
       comp: compArg,
       layer: layerArg,
@@ -373,6 +360,8 @@ export function createTools(ctx) {
       motionBlur: z.boolean().optional(),
       text: z.string().optional(),
       blendMode: z.string().optional().describe("vd ADD, SCREEN, MULTIPLY, OVERLAY, NORMAL"),
+      trackMatte: z.union([z.string(), z.number(), z.null()]).optional().describe("layer dùng làm track matte; null để bỏ"),
+      trackMatteType: z.enum(["alpha", "alphaInverted", "luma", "lumaInverted"]).default("alpha"),
     },
     (async (a) =>
       text(
@@ -390,6 +379,13 @@ export function createTools(ctx) {
     ${a.motionBlur !== undefined ? `l.motionBlur = ${L(a.motionBlur)};` : ""}
     ${a.blendMode ? `var __bm = BlendingMode[${L(a.blendMode.toUpperCase().replace(/[\s-]+/g, "_"))}]; if (__bm === undefined) throw new Error("Blend mode không hợp lệ: " + ${L(a.blendMode)}); l.blendingMode = __bm;` : ""}
     ${a.text !== undefined ? `var tp = l.property("ADBE Text Properties"); if (!tp) throw new Error("Layer '" + l.name + "' không phải text layer."); tp = tp.property("ADBE Text Document"); var d = tp.value; d.text = ${L(aeText(a.text))}; tp.setValue(d);` : ""}
+    ${a.trackMatte !== undefined ? `
+    var __tm = TrackMatteType.${{ alpha: "ALPHA", alphaInverted: "ALPHA_INVERTED", luma: "LUMA", lumaInverted: "LUMA_INVERTED" }[a.trackMatteType]};
+    ${a.trackMatte === null
+      ? `if (typeof l.removeTrackMatte === "function") l.removeTrackMatte(); else l.trackMatteType = TrackMatteType.NO_TRACK_MATTE;`
+      : `var __m = findLayer(c, ${L(a.trackMatte)});
+    if (typeof l.setTrackMatte === "function") l.setTrackMatte(__m, __tm);
+    else { __m.moveBefore(l); l.trackMatteType = __tm; }`}` : ""}
     ${a.newName ? `l.name = ${L(a.newName)};` : ""}
     ${a.locked === true ? `l.locked = true;` : ""}
     return layerInfo(l);
@@ -401,13 +397,15 @@ export function createTools(ctx) {
   // 12. Thao tác layer: xoá, nhân bản, sắp xếp, precompose
   def(
     "ae_layer_action",
-    "Thao tác trên một hoặc nhiều layer: delete, duplicate, moveToTop, moveToBottom, moveBefore/moveAfter (cần target), precompose (gom các layer vào comp mới, cần newCompName).",
+    "Thao tác trên một hoặc nhiều layer: delete, duplicate, moveToTop, moveToBottom, moveBefore/moveAfter (cần target), precompose (gom các layer vào comp mới, cần newCompName), sequence (xếp nối tiếp theo thứ tự đã cho, `overlap` giây chồng lên nhau; âm = khoảng trống).",
     {
       comp: compArg,
       layers: z.array(z.union([z.string(), z.number()])).min(1),
-      action: z.enum(["delete", "duplicate", "moveToTop", "moveToBottom", "moveBefore", "moveAfter", "precompose"]),
+      action: z.enum(["delete", "duplicate", "moveToTop", "moveToBottom", "moveBefore", "moveAfter", "precompose", "sequence"]),
       target: z.union([z.string(), z.number()]).optional().describe("layer mốc cho moveBefore/moveAfter"),
       newCompName: z.string().optional().describe("tên comp mới khi precompose"),
+      startAt: z.number().optional().describe("sequence: thời điểm bắt đầu (mặc định inPoint của layer đầu)"),
+      overlap: z.number().default(0).describe("sequence: số giây layer sau chồng lên layer trước"),
     },
     (async (a) =>
       text(
@@ -419,6 +417,15 @@ export function createTools(ctx) {
       for (var i = 0; i < ls.length; i++) idx.push(ls[i].index);
       var nc = c.layers.precompose(idx, ${L(a.newCompName || "Pre-comp")}, true);
       return { precomp: nc.name, width: nc.width, height: nc.height, layerInComp: layerInfo(c.layer(Math.min.apply(null, idx))) };
+    }
+    if (act === "sequence") {
+      var t = ${a.startAt !== undefined ? a.startAt : "ls[0].inPoint"}, seq = [];
+      for (var i = 0; i < ls.length; i++) {
+        ls[i].startTime += t - ls[i].inPoint;
+        seq.push({ name: ls[i].name, inPoint: ls[i].inPoint, outPoint: ls[i].outPoint });
+        t = ls[i].outPoint - ${a.overlap};
+      }
+      return { sequenced: seq };
     }
     var tgt = ${a.target !== undefined ? `findLayer(c, ${L(a.target)})` : "null"};
     if ((act === "moveBefore" || act === "moveAfter") && !tgt) throw new Error("Cần target cho " + act);
@@ -481,33 +488,56 @@ export function createTools(ctx) {
     })
   );
 
-  // 14. Xem trước frame
+  // 14. Xem trước frame (một hoặc nhiều thời điểm)
   def(
     "ae_preview_frame",
-    "Render một frame của comp thành ảnh PNG và trả về để Claude xem kết quả (dùng sau khi dựng/animate để tự kiểm tra).",
-    { comp: compArg, time: z.number().min(0).default(0).describe("giây"), maxSize: z.number().int().min(64).max(4096).default(1280) },
+    "Render frame của comp thành ảnh PNG để Claude tự xem kết quả. Truyền `times` (tối đa 8) hoặc `count` để xem một dải frame (filmstrip) và đánh giá chuyển động — timing, easing, stagger — chứ không chỉ một khung hình.",
+    {
+      comp: compArg,
+      time: z.number().min(0).default(0).describe("giây (khi xem một frame)"),
+      times: z.array(z.number().min(0)).min(1).max(8).optional().describe("nhiều thời điểm (giây)"),
+      count: z.number().int().min(2).max(8).optional().describe("số frame trải đều trên work area"),
+      maxSize: z.number().int().min(64).max(4096).optional().describe("cạnh dài tối đa (px); mặc định 1280 cho một frame, 640 cho nhiều frame"),
+    },
     (async (a) => {
-      const png = path.join(WORK, `frame-${Date.now()}-${counter++}.png`);
+      const id = `${Date.now()}-${counter++}`;
       const r = await runJsx(`
     var c = findComp(${L(a.comp)});
-    if (${a.time} > c.duration) throw new Error("time vượt quá thời lượng comp (" + c.duration + "s).");
-    c.saveFrameToPng(${a.time}, new File(${L(png)}));
-    return true;
-  `);
+    var times = ${L(a.times || null)}, count = ${L(a.count || null)}, out = [];
+    if (!times && count) {
+      times = [];
+      var ws = c.workAreaStart, wd = c.workAreaDuration - c.frameDuration;
+      for (var i = 0; i < count; i++) times.push(ws + wd * i / (count - 1));
+    }
+    if (!times) times = [${a.time}];
+    for (var j = 0; j < times.length; j++) {
+      var t = Math.min(times[j], c.duration - c.frameDuration);
+      var f = new File(${L(WORK)} + "/frame-${id}-" + j + ".png");
+      c.saveFrameToPng(t, f);
+      out.push({ time: Math.round(t * 1000) / 1000, file: f.fsName });
+    }
+    return out;
+  `, { undoName: null });
       if (r && r.dryRun) return text(r);
-      // saveFrameToPng chạy bất đồng bộ: chờ file xuất hiện và kích thước ổn định
-      let last = -1;
-      for (let i = 0; i < 150; i++) {
-        const size = fs.existsSync(png) ? fs.statSync(png).size : 0;
-        if (size > 0 && size === last) break;
-        last = size;
-        await new Promise((res) => setTimeout(res, 200));
+      const many = r.length > 1;
+      const maxSize = a.maxSize || (many ? 640 : 1280);
+      const content = [];
+      for (const fr of r) {
+        // saveFrameToPng chạy bất đồng bộ: chờ file xuất hiện và kích thước ổn định
+        let last = -1;
+        for (let i = 0; i < 150; i++) {
+          const size = fs.existsSync(fr.file) ? fs.statSync(fr.file).size : 0;
+          if (size > 0 && size === last) break;
+          last = size;
+          await new Promise((res) => setTimeout(res, 200));
+        }
+        if (!fs.existsSync(fr.file) || fs.statSync(fr.file).size === 0) throw new Error("AE không xuất được frame (cần AE 2022 trở lên).");
+        if (process.platform === "darwin") { try { await run("sips", ["-Z", String(maxSize), fr.file]); } catch {} }
+        content.push({ type: "text", text: `Frame tại ${fr.time}s` });
+        content.push({ type: "image", data: fs.readFileSync(fr.file).toString("base64"), mimeType: "image/png" });
+        fs.unlinkSync(fr.file);
       }
-      if (!fs.existsSync(png) || fs.statSync(png).size === 0) throw new Error("AE không xuất được frame (cần AE 2022 trở lên).");
-      if (process.platform === "darwin") { try { await run("sips", ["-Z", String(a.maxSize), png]); } catch {} }
-      const data = fs.readFileSync(png).toString("base64");
-      fs.unlinkSync(png);
-      return { content: [{ type: "image", data, mimeType: "image/png" }, { type: "text", text: `Frame tại ${a.time}s` }] };
+      return { content };
     })
   );
 
@@ -572,7 +602,10 @@ export function createTools(ctx) {
     })
   );
 
-  // 17. Script tuỳ ý
+  // 17–29. Đọc/sửa animation, motion preset, marker, mask, audio, preset, font, undo
+  addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, vec });
+
+  // 30. Script tuỳ ý
   def(
     "ae_run_jsx",
     "Chạy ExtendScript (ES3) tuỳ ý trong After Effects cho mọi việc các tool khác chưa làm được. Code là thân một function: dùng `return` để trả giá trị (sẽ được chuyển thành JSON). KHÔNG dùng let/const, arrow function, template literal, JSON, map/forEach/indexOf. Có sẵn helper: findComp(name), findLayer(comp, nameOrIndex), findProp(layer, [path]), rgb('#hex'), toAeValue(prop, v), propValue(prop), dumpProp(prop, depth), layerInfo(layer). Toàn bộ nằm trong một undo group nên người dùng có thể Cmd+Z.",

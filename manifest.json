@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "after-effects-mcp",
   "display_name": "After Effects MCP",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Cho Claude điều khiển Adobe After Effects trên macOS: tạo comp, layer, keyframe, expression, effect, xem trước frame và render.",
   "author": {
     "name": "Hoàng Đức Hải"
@@ -67,7 +67,7 @@
     },
     {
       "name": "ae_layer_action",
-      "description": "Xoá, nhân bản, sắp xếp, precompose layer"
+      "description": "Xoá, nhân bản, sắp xếp, nối tiếp, precompose layer"
     },
     {
       "name": "ae_import_file",
@@ -75,7 +75,7 @@
     },
     {
       "name": "ae_preview_frame",
-      "description": "Render một frame để Claude xem"
+      "description": "Render một hoặc nhiều frame để Claude xem"
     },
     {
       "name": "ae_render",
@@ -84,6 +84,58 @@
     {
       "name": "ae_save_project",
       "description": "Lưu project"
+    },
+    {
+      "name": "ae_get_selection",
+      "description": "Xem comp, layer, property đang chọn"
+    },
+    {
+      "name": "ae_describe_comp",
+      "description": "Toàn cảnh comp: layer, effect, animation, marker"
+    },
+    {
+      "name": "ae_get_keyframes",
+      "description": "Đọc keyframe và easing"
+    },
+    {
+      "name": "ae_edit_keyframes",
+      "description": "Xoá, dời, co giãn, đổi easing keyframe"
+    },
+    {
+      "name": "ae_animate",
+      "description": "Motion dựng sẵn có stagger: fade, slide, pop, typewriter…"
+    },
+    {
+      "name": "ae_copy_animation",
+      "description": "Chép animation sang layer khác"
+    },
+    {
+      "name": "ae_add_markers",
+      "description": "Thêm marker cho comp hoặc layer"
+    },
+    {
+      "name": "ae_add_mask",
+      "description": "Thêm mask chữ nhật / ellipse"
+    },
+    {
+      "name": "ae_find_expression_errors",
+      "description": "Tìm expression lỗi"
+    },
+    {
+      "name": "ae_apply_preset",
+      "description": "Tìm và áp preset .ffx"
+    },
+    {
+      "name": "ae_find_fonts",
+      "description": "Tìm font đã cài"
+    },
+    {
+      "name": "ae_audio_react",
+      "description": "Cho property chuyển động theo âm thanh"
+    },
+    {
+      "name": "ae_undo",
+      "description": "Hoàn tác"
     },
     {
       "name": "ae_run_jsx",

@@ -192,4 +192,108 @@ function layerInfo(l) {
   try { if (l.source) o.source = l.source.name; } catch (e) {}
   return o;
 }
+// ---- Đường dẫn property, duyệt cây, keyframe (dùng chung cho nhiều tool) ----
+
+// Đường dẫn từ layer xuống p: trong group đánh số (Effects, Contents, Masks) dùng tên để phân biệt các bản, còn lại dùng matchName.
+function propPathOf(p) {
+  var path = [], q = p;
+  while (q.parentProperty) {
+    var par = q.parentProperty;
+    path.unshift(par.propertyType === PropertyType.INDEXED_GROUP ? q.name : q.matchName);
+    q = par;
+  }
+  return path;
+}
+
+function layerOfProp(p) {
+  var q = p;
+  while (q.parentProperty) q = q.parentProperty;
+  return q;
+}
+
+// Gọi fn(prop) cho mọi property có giá trị bên dưới group (bỏ qua mục ẩn), tối đa maxDepth cấp.
+function __walkProps(group, fn, maxDepth) {
+  if (maxDepth === undefined) maxDepth = 8;
+  for (var i = 1; i <= group.numProperties; i++) {
+    var p;
+    try { p = group.property(i); if (p.elided) continue; } catch (e) { continue; }
+    if (p.propertyType === PropertyType.PROPERTY) fn(p);
+    else if (maxDepth > 0) __walkProps(p, fn, maxDepth - 1);
+  }
+}
+
+function __hasExpr(p) {
+  try { return p.canSetExpression && p.expressionEnabled && p.expression !== ""; } catch (e) { return false; }
+}
+
+function __easeDims(p) {
+  var t = p.propertyValueType;
+  if (t === PropertyValueType.TwoD) return 2;
+  if (t === PropertyValueType.ThreeD) return 3;
+  return 1;
+}
+
+// Đặt temporal ease cho key idx: inInf/outInf là influence (0.1–100), speed 0.
+function __easeKey(p, idx, inInf, outInf) {
+  var dims = __easeDims(p), inE = [], outE = [];
+  for (var d = 0; d < dims; d++) {
+    inE.push(new KeyframeEase(0, Math.max(0.1, inInf)));
+    outE.push(new KeyframeEase(0, Math.max(0.1, outInf)));
+  }
+  p.setInterpolationTypeAtKey(idx, KeyframeInterpolationType.BEZIER);
+  p.setTemporalEaseAtKey(idx, inE, outE);
+}
+
+// mode: linear | easy | easeIn | easeOut | hold
+function __applyEase(p, idx, mode, inf) {
+  if (mode === "linear") { p.setInterpolationTypeAtKey(idx, KeyframeInterpolationType.LINEAR); return; }
+  if (mode === "hold") { p.setInterpolationTypeAtKey(idx, KeyframeInterpolationType.HOLD); return; }
+  __easeKey(p, idx, mode === "easeOut" ? 0.1 : inf, mode === "easeIn" ? 0.1 : inf);
+}
+
+function __interpName(t) {
+  if (t === KeyframeInterpolationType.LINEAR) return "linear";
+  if (t === KeyframeInterpolationType.HOLD) return "hold";
+  return "bezier";
+}
+
+function __keyValue(p, k) {
+  return propValue({ propertyValueType: p.propertyValueType, value: p.keyValue(k) });
+}
+
+// Đọc đầy đủ một keyframe để có thể tạo lại ở thời điểm khác (AE không có API dời key).
+function __keyData(p, k) {
+  var d = {
+    time: p.keyTime(k), value: p.keyValue(k),
+    inType: p.keyInInterpolationType(k), outType: p.keyOutInterpolationType(k),
+    inEase: p.keyInTemporalEase(k), outEase: p.keyOutTemporalEase(k)
+  };
+  try { d.tContinuous = p.keyTemporalContinuous(k); d.tAuto = p.keyTemporalAutoBezier(k); } catch (e) {}
+  if (p.isSpatial) {
+    try {
+      d.inTan = p.keyInSpatialTangent(k); d.outTan = p.keyOutSpatialTangent(k);
+      d.sContinuous = p.keySpatialContinuous(k); d.sAuto = p.keySpatialAutoBezier(k);
+    } catch (e) {}
+  }
+  try { d.label = p.keyLabel(k); } catch (e) {}
+  return d;
+}
+
+function __restoreKey(p, d, time) {
+  var idx = p.addKey(time);
+  p.setValueAtKey(idx, d.value);
+  try { p.setTemporalEaseAtKey(idx, d.inEase, d.outEase); } catch (e) {}
+  try { p.setInterpolationTypeAtKey(idx, d.inType, d.outType); } catch (e) {}
+  try { if (d.tContinuous !== undefined) { p.setTemporalContinuousAtKey(idx, d.tContinuous); p.setTemporalAutoBezierAtKey(idx, d.tAuto); } } catch (e) {}
+  if (d.inTan) {
+    try { p.setSpatialTangentsAtKey(idx, d.inTan, d.outTan); p.setSpatialContinuousAtKey(idx, d.sContinuous); p.setSpatialAutoBezierAtKey(idx, d.sAuto); } catch (e) {}
+  }
+  try { if (d.label) p.setLabelAtKey(idx, d.label); } catch (e) {}
+  return idx;
+}
+
+function __enumName(enumObj, v) {
+  for (var k in enumObj) { try { if (enumObj[k] === v) return k; } catch (e) {} }
+  return String(v);
+}
 // ===== end runtime =====

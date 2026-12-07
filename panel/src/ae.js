@@ -1,6 +1,7 @@
 // Chạy ExtendScript trong AE từ panel CEP (window.__adobe_cep__.evalScript), không cần osascript.
 import RUNTIME from "../../server/runtime.jsx"; // esbuild nạp file này dưới dạng chuỗi
 import { buildScript, unwrapResult } from "../../server/jsx.js";
+import { SELECTION_JSX } from "../../server/tools-motion.js";
 
 function evalRaw(script) {
   return new Promise((resolve, reject) => {
@@ -27,33 +28,9 @@ export function runJsx(body, { undoName = "Claude" } = {}) {
 
 // ---- Truy vấn chỉ đọc cho UI (không tạo undo group) ----
 
-// Comp đang mở, layer và property/effect đang được chọn.
+// Comp đang mở, layer và property/effect đang được chọn (cùng đoạn JSX với tool ae_get_selection).
 export function getSelection() {
-  return runJsx(
-    `
-  var a = app.project.activeItem;
-  if (!(a && a instanceof CompItem)) return { comp: null, layers: [], props: [] };
-  var out = { comp: a.name, time: a.time, layers: [], props: [] };
-  var sl = a.selectedLayers;
-  for (var i = 0; i < sl.length; i++) out.layers.push({ index: sl[i].index, name: sl[i].name, type: sl[i].matchName });
-  var sp = a.selectedProperties;
-  for (var j = 0; j < sp.length && j < 40; j++) {
-    var p = sp[j], path = [], q = p;
-    while (q.parentProperty) {
-      var par = q.parentProperty;
-      // trong group đánh số (Effects, Contents, Masks) dùng tên để phân biệt các bản; còn lại dùng matchName
-      path.unshift(par.propertyType === PropertyType.INDEXED_GROUP ? q.name : q.matchName);
-      q = par;
-    }
-    var kind = p.propertyType === PropertyType.PROPERTY ? "property" : "group";
-    if (p.parentProperty && p.parentProperty.matchName === "ADBE Effect Parade") kind = "effect";
-    if (p.parentProperty && p.parentProperty.matchName === "ADBE Mask Parade") kind = "mask";
-    out.props.push({ kind: kind, name: p.name, matchName: p.matchName, path: path, layerIndex: q.index, layerName: q.name });
-  }
-  return out;
-`,
-    { undoName: null }
-  );
+  return runJsx(SELECTION_JSX, { undoName: null });
 }
 
 // Mọi layer (kèm effect) của comp đang mở, cho danh sách gợi ý khi gõ @.

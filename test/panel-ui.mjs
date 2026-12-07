@@ -119,7 +119,7 @@ assert.equal(first.model, "claude-opus-5-5");
 assert.deepEqual(first.thinking, { type: "adaptive", display: "summarized" });
 assert.equal(first.fallbacks, "default");
 assert.match(requests[0].headers["anthropic-beta"], /server-side-fallback-2026-07-01/);
-assert.equal(first.tools.length, 17);
+assert.equal(first.tools.length, JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8")).tools.length);
 assert.ok(first.tools.every((t) => t.eager_input_streaming === true));
 const userText = first.messages[0].content;
 assert.match(userText, /<ae_mentions>\n@Title\/Glow = effect "Glow" \(ADBE Glo2\) của layer 3/);

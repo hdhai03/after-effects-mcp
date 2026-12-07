@@ -1,0 +1,659 @@
+// Nhóm tool đọc/sửa animation, motion preset, marker, mask, audio, preset, font, undo.
+// Ý tưởng tham khảo từ các MCP motion khác (describe-comp, edit-keyframes, animate/stagger,
+// copy-animation, find-expression-errors, audio-react…); code viết lại cho project này.
+import { z } from "zod";
+
+const L = (v) => JSON.stringify(v);
+const text = (v) => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
+
+// Đọc comp đang mở + layer/property đang chọn. Dùng chung cho tool ae_get_selection và panel.
+export const SELECTION_JSX = `
+  var a = app.project.activeItem;
+  if (!(a && a instanceof CompItem)) return { comp: null, layers: [], props: [] };
+  var out = { comp: a.name, time: a.time, layers: [], props: [] };
+  var sl = a.selectedLayers;
+  for (var i = 0; i < sl.length; i++) out.layers.push({ index: sl[i].index, name: sl[i].name, type: sl[i].matchName });
+  var sp = a.selectedProperties;
+  for (var j = 0; j < sp.length && j < 40; j++) {
+    var p = sp[j], lay = layerOfProp(p);
+    var kind = p.propertyType === PropertyType.PROPERTY ? "property" : "group";
+    if (p.parentProperty && p.parentProperty.matchName === "ADBE Effect Parade") kind = "effect";
+    if (p.parentProperty && p.parentProperty.matchName === "ADBE Mask Parade") kind = "mask";
+    var o = { kind: kind, name: p.name, matchName: p.matchName, path: propPathOf(p), layerIndex: lay.index, layerName: lay.name };
+    if (kind === "property") {
+      try { var sk = p.selectedKeys; if (sk && sk.length) { o.selectedKeys = []; for (var k = 0; k < sk.length; k++) o.selectedKeys.push({ index: sk[k], time: p.keyTime(sk[k]) }); } } catch (e) {}
+    }
+    out.props.push(o);
+  }
+  return out;
+`;
+
+// Hướng dẫn motion design gửi cho Claude (MCP instructions + system prompt của panel).
+export const MOTION_GUIDE = `Motion design defaults (override when the user asks otherwise):
+- Durations: small UI elements 0.25–0.4s, titles and cards 0.5–0.8s, full-screen moves 0.8–1.2s. Exits ~70% of entrance duration.
+- Easing: never leave keyframes linear for movement. Entrances decelerate (ae_animate does this), exits accelerate; use influence 70–90 for a confident ease.
+- Stagger related elements by 2–4 frames (0.06–0.12s at 30fps) instead of animating them together; letters/words 1–2 frames.
+- Overshoot (pop) only for playful elements; keep corporate motion clean (slide/rise/fade).
+- Offset positions modestly (40–150px), don't fly things in from off-screen unless asked.
+- After animating, check the motion with ae_preview_frame using times/count (several frames across the animation), not just one frame.`;
+
+/**
+ * @param {(name: string, description: string, shape: any, handler: (a: any) => Promise<any>) => void} def
+ * @param {{ runJsx: Function, compArg: any, layerArg: any, propPathArg: any, vec: any }} h
+ */
+export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, vec }) {
+  const layerList = z.array(z.union([z.string(), z.number()])).min(1).describe("tên hoặc index các layer");
+  const READ = { undoName: null };
+
+  // ---- Đọc ----
+  def(
+    "ae_get_selection",
+    "Comp đang mở, playhead, layer / property / effect / keyframe người dùng đang chọn trong timeline. Gọi khi người dùng nói \"layer này\", \"cái đang chọn\".",
+    {},
+    async () => text(await runJsx(SELECTION_JSX, READ))
+  );
+
+  def(
+    "ae_describe_comp",
+    "Toàn cảnh một comp trong một lần gọi: mọi layer với loại, parent, thời gian, switch (3D, solo, shy, lock, adjustment, blend mode, track matte), effect, các property đang có keyframe/expression (kèm propertyPath), text, và marker của comp. Gọi trước khi sửa một comp có sẵn.",
+    { comp: compArg, includeAnimated: z.boolean().default(true) },
+    async (a) =>
+      text(
+        await runJsx(
+          `
+  var c = findComp(${L(a.comp)});
+  var out = { name: c.name, width: c.width, height: c.height, fps: c.frameRate, duration: c.duration, time: c.time,
+              workArea: [c.workAreaStart, c.workAreaStart + c.workAreaDuration], layers: [], markers: [] };
+  try {
+    var mp = c.markerProperty;
+    for (var m = 1; m <= mp.numKeys; m++) out.markers.push({ time: mp.keyTime(m), comment: mp.keyValue(m).comment, duration: mp.keyValue(m).duration });
+  } catch (e) {}
+  for (var i = 1; i <= c.numLayers; i++) {
+    var l = c.layer(i), o = layerInfo(l), sw = [];
+    o.startTime = l.startTime;
+    try { if (l.solo) sw.push("solo"); if (l.shy) sw.push("shy"); if (l.adjustmentLayer) sw.push("adjustment"); if (l.motionBlur) sw.push("motionBlur"); if (l.guideLayer) sw.push("guide"); } catch (e) {}
+    if (sw.length) o.switches = sw;
+    try { if (l.blendingMode !== BlendingMode.NORMAL) o.blendMode = __enumName(BlendingMode, l.blendingMode); } catch (e) {}
+    try {
+      if (l.trackMatteType !== undefined && l.trackMatteType !== TrackMatteType.NO_TRACK_MATTE) {
+        o.trackMatte = { type: __enumName(TrackMatteType, l.trackMatteType) };
+        if (l.trackMatteLayer) o.trackMatte.layer = l.trackMatteLayer.name; // AE 2023+
+      }
+    } catch (e) {}
+    try { if (l.label) o.label = l.label; } catch (e) {}
+    var parade = null;
+    try { parade = l.property("ADBE Effect Parade"); } catch (e) {}
+    if (parade && parade.numProperties) {
+      o.effects = [];
+      for (var k = 1; k <= parade.numProperties; k++) o.effects.push({ name: parade.property(k).name, matchName: parade.property(k).matchName, enabled: parade.property(k).enabled });
+    }
+    try {
+      var td = l.property("ADBE Text Properties").property("ADBE Text Document").value;
+      o.text = td.text.length > 120 ? td.text.substr(0, 120) + "…" : td.text;
+      o.font = td.font; o.fontSize = td.fontSize;
+    } catch (e) {}
+    if (${L(a.includeAnimated)}) {
+      var anim = [];
+      __walkProps(l, function (p) {
+        if (anim.length >= 40) return;
+        var hasKeys = p.numKeys > 0, hasEx = __hasExpr(p);
+        if (!hasKeys && !hasEx) return;
+        var e = { path: propPathOf(p), name: p.name };
+        if (hasKeys) { e.keys = p.numKeys; e.from = p.keyTime(1); e.to = p.keyTime(p.numKeys); }
+        if (hasEx) { e.expression = p.expression.length > 160 ? p.expression.substr(0, 160) + "…" : p.expression; if (p.expressionError) e.expressionError = p.expressionError; }
+        anim.push(e);
+      });
+      if (anim.length) o.animated = anim;
+    }
+    out.layers.push(o);
+  }
+  return out;
+`,
+          READ
+        )
+      )
+  );
+
+  def(
+    "ae_get_keyframes",
+    "Đọc chi tiết keyframe của một property: thời gian, giá trị, kiểu nội suy in/out, temporal ease (speed, influence). Dùng trước ae_edit_keyframes.",
+    { comp: compArg, layer: layerArg, propertyPath: propPathArg },
+    async (a) =>
+      text(
+        await runJsx(
+          `
+  var c = findComp(${L(a.comp)}), l = findLayer(c, ${L(a.layer)});
+  var p = findProp(l, ${L(a.propertyPath)});
+  if (p.propertyType !== PropertyType.PROPERTY) throw new Error("'" + p.name + "' là group, không có keyframe.");
+  var keys = [];
+  for (var k = 1; k <= p.numKeys; k++) {
+    var ie = p.keyInTemporalEase(k)[0], oe = p.keyOutTemporalEase(k)[0];
+    keys.push({ index: k, time: p.keyTime(k), value: __keyValue(p, k),
+      in: __interpName(p.keyInInterpolationType(k)), out: __interpName(p.keyOutInterpolationType(k)),
+      easeIn: { speed: ie.speed, influence: ie.influence }, easeOut: { speed: oe.speed, influence: oe.influence } });
+  }
+  var res = { property: p.name, path: propPathOf(p), numKeys: p.numKeys, keys: keys };
+  if (__hasExpr(p)) res.expression = p.expression;
+  return res;
+`,
+          READ
+        )
+      )
+  );
+
+  // ---- Sửa keyframe có sẵn ----
+  def(
+    "ae_edit_keyframes",
+    "Sửa keyframe đã có của một property. action: delete (xoá), shift (dời thời gian `offset` giây), scale (co giãn thời gian theo `factor` quanh `anchorTime`, vd 0.5 = nhanh gấp đôi), ease (đổi easing), setValue (đổi giá trị). Chọn key bằng `keyIndices` (từ ae_get_keyframes) hoặc `timeRange`; bỏ trống = mọi key.",
+    {
+      comp: compArg,
+      layer: layerArg,
+      propertyPath: propPathArg,
+      action: z.enum(["delete", "shift", "scale", "ease", "setValue"]),
+      keyIndices: z.array(z.number().int().min(1)).optional(),
+      timeRange: z.array(z.number()).length(2).optional().describe("[từ, đến] giây"),
+      offset: z.number().optional().describe("shift: số giây (âm = sớm hơn)"),
+      factor: z.number().positive().optional().describe("scale: hệ số thời gian"),
+      anchorTime: z.number().optional().describe("scale: mốc giữ cố định; mặc định key đầu tiên được chọn"),
+      easing: z.enum(["linear", "easy", "easeIn", "easeOut", "hold"]).optional(),
+      influence: z.number().min(0.1).max(100).default(33.33),
+      value: vec.optional(),
+    },
+    async (a) =>
+      text(
+        await runJsx(`
+  var c = findComp(${L(a.comp)}), l = findLayer(c, ${L(a.layer)});
+  var p = findProp(l, ${L(a.propertyPath)});
+  if (p.propertyType !== PropertyType.PROPERTY || p.numKeys === 0) throw new Error("'" + p.name + "' không có keyframe.");
+  ${a.action === "shift" && a.offset === undefined ? `throw new Error("Thiếu offset.");` : ""}
+  ${a.action === "scale" && a.factor === undefined ? `throw new Error("Thiếu factor.");` : ""}
+  ${a.action === "setValue" && a.value === undefined ? `throw new Error("Thiếu value.");` : ""}
+  var act = ${L(a.action)}, sel = [], want = ${L(a.keyIndices || null)}, range = ${L(a.timeRange || null)};
+  for (var k = 1; k <= p.numKeys; k++) {
+    var t = p.keyTime(k), ok = true;
+    if (want) { ok = false; for (var w = 0; w < want.length; w++) if (want[w] === k) ok = true; }
+    if (range && (t < range[0] - 1e-6 || t > range[1] + 1e-6)) ok = false;
+    if (ok) sel.push(k);
+  }
+  if (!sel.length) throw new Error("Không có keyframe nào khớp (property có " + p.numKeys + " key).");
+  if (act === "delete") {
+    for (var d = sel.length - 1; d >= 0; d--) p.removeKey(sel[d]);
+  } else if (act === "ease") {
+    var mode = ${L(a.easing || "easy")};
+    for (var e = 0; e < sel.length; e++) __applyEase(p, sel[e], mode, ${a.influence});
+  } else if (act === "setValue") {
+    for (var v = 0; v < sel.length; v++) p.setValueAtKey(sel[v], toAeValue(p, ${L(a.value ?? null)}));
+  } else {
+    // AE không dời được key: đọc lại toàn bộ, xoá, rồi tạo ở thời điểm mới
+    var data = [];
+    for (var r = 0; r < sel.length; r++) data.push(__keyData(p, sel[r]));
+    for (var x = sel.length - 1; x >= 0; x--) p.removeKey(sel[x]);
+    var anchor = ${a.anchorTime !== undefined ? a.anchorTime : "data[0].time"};
+    for (var y = 0; y < data.length; y++) {
+      var nt = act === "shift" ? data[y].time + ${a.offset ?? 0} : anchor + (data[y].time - anchor) * ${a.factor ?? 1};
+      __restoreKey(p, data[y], nt);
+    }
+  }
+  var times = [];
+  for (var z2 = 1; z2 <= p.numKeys; z2++) times.push(Math.round(p.keyTime(z2) * 1000) / 1000);
+  return { property: p.name, action: act, affected: sel.length, keyTimes: times };
+`)
+      )
+  );
+
+  // ---- Motion preset ----
+  def(
+    "ae_animate",
+    "Áp motion dựng sẵn, easing đã tinh chỉnh, cho một hoặc nhiều layer, có stagger. preset: fade, slide (theo direction), rise (trồi lên nhẹ), pop (phóng to có overshoot), scale, rotate, blur, wipe (Linear Wipe theo direction), typewriter (chỉ text layer: hiện từng ký tự). mode in = xuất hiện (từ trạng thái ẩn về giá trị hiện tại), out = biến mất. Keyframe đặt tại `start` (mặc định in point / out point của từng layer).",
+    {
+      comp: compArg,
+      layers: layerList,
+      preset: z.enum(["fade", "slide", "rise", "pop", "scale", "rotate", "blur", "wipe", "typewriter"]),
+      mode: z.enum(["in", "out"]).default("in"),
+      start: z.number().optional().describe("giây; in: mặc định in point của layer, out: out point − duration"),
+      duration: z.number().positive().default(0.6),
+      stagger: z.number().min(0).default(0).describe("giây lệch giữa các layer theo thứ tự đã cho"),
+      direction: z.enum(["left", "right", "up", "down"]).default("up").describe("slide/wipe: hướng chuyển động"),
+      distance: z.number().positive().optional().describe("px cho slide/rise (mặc định slide 150, rise 60)"),
+      style: z.enum(["smooth", "snappy", "gentle"]).default("smooth").describe("độ gắt của easing"),
+    },
+    async (a) =>
+      text(
+        await runJsx(`
+  var c = findComp(${L(a.comp)}), refs = ${L(a.layers)}, res = [];
+  var preset = ${L(a.preset)}, mode = ${L(a.mode)}, dur = ${a.duration}, dir = ${L(a.direction)};
+  var dist = ${a.distance ?? (a.preset === "rise" ? 60 : 150)};
+  // Easing: in = giảm tốc khi tới nơi; out = tăng tốc khi rời đi
+  var ST = { smooth: [33, 80], snappy: [10, 92], gentle: [50, 60] }[${L(a.style)}];
+  var soft = mode === "in" ? ST[0] : ST[1], hard = mode === "in" ? ST[1] : ST[0];
+
+  function T(prop) { return findProp(__lay, [prop]); }
+  function keys(p, t0, vals, times) {
+    // vals/times viết cho mode in (ẩn → bình thường); mode out lật cả giá trị lẫn thời gian
+    if (mode === "out") {
+      var rv = [], rt = [];
+      for (var m = vals.length - 1; m >= 0; m--) { rv.push(vals[m]); rt.push(1 - times[m]); }
+      vals = rv; times = rt;
+    }
+    for (var i = 0; i < vals.length; i++) p.setValueAtKey(p.addKey(t0 + times[i] * dur), vals[i]);
+    for (var k = 0; k < vals.length; k++) {
+      var kk = p.nearestKeyIndex(t0 + times[k] * dur);
+      if (k === 0) __easeKey(p, kk, soft, soft);
+      else if (k === vals.length - 1) __easeKey(p, kk, hard, hard);
+      else __easeKey(p, kk, 50, 50);
+    }
+  }
+  function cur(p, t) { return p.numKeys ? p.valueAtTime(t, true) : p.value; }
+  function add(v, dx, dy) { var r = v.slice(0); r[0] += dx; r[1] += dy; return r; }
+  function mul(v, f) { var r = v.slice(0); for (var i = 0; i < r.length; i++) r[i] *= f; return r; }
+  function fadeKeys(t0, until) {
+    var op = T("ADBE Opacity"), v = cur(op, mode === "in" ? t0 + dur : t0);
+    keys(op, t0, [0, v], [0, until]);
+  }
+  function getEffect(matchName) {
+    var parade = __lay.property("ADBE Effect Parade");
+    if (!parade.canAddProperty(matchName)) throw new Error("AE không có effect " + matchName);
+    var fx = parade.addProperty(matchName), i = fx.propertyIndex;
+    return __lay.property("ADBE Effect Parade").property(i);
+  }
+
+  for (var n = 0; n < refs.length; n++) {
+    var __lay = findLayer(c, refs[n]);
+    var t0 = ${a.start !== undefined ? a.start : "null"};
+    if (t0 === null) t0 = mode === "in" ? __lay.inPoint : __lay.outPoint - dur;
+    t0 += n * ${a.stagger};
+    var vEnd = mode === "in" ? t0 + dur : t0; // thời điểm layer ở trạng thái "bình thường"
+    var dx = 0, dy = 0;
+    if (dir === "left") dx = dist; else if (dir === "right") dx = -dist; else if (dir === "up") dy = dist; else dy = -dist;
+
+    if (preset === "fade") fadeKeys(t0, 1);
+    else if (preset === "slide" || preset === "rise") {
+      if (preset === "rise") { dx = 0; dy = dist; }
+      var pos = T("ADBE Position");
+      if (pos.dimensionsSeparated) {
+        var px = T("ADBE Position_0"), py = T("ADBE Position_1");
+        var vx = cur(px, vEnd), vy = cur(py, vEnd);
+        if (dx) keys(px, t0, [vx + dx, vx], [0, 1]);
+        if (dy) keys(py, t0, [vy + dy, vy], [0, 1]);
+      } else {
+        var vp = cur(pos, vEnd);
+        keys(pos, t0, [add(vp, dx, dy), vp], [0, 1]);
+      }
+      fadeKeys(t0, 0.6);
+    } else if (preset === "pop") {
+      var sc = T("ADBE Scale"), vs = cur(sc, vEnd);
+      keys(sc, t0, [mul(vs, 0), mul(vs, 1.1), vs], [0, 0.6, 1]);
+      fadeKeys(t0, 0.35);
+    } else if (preset === "scale") {
+      var sc2 = T("ADBE Scale"), vs2 = cur(sc2, vEnd);
+      keys(sc2, t0, [mul(vs2, 0.85), vs2], [0, 1]);
+      fadeKeys(t0, 0.7);
+    } else if (preset === "rotate") {
+      var ro = T("ADBE Rotate Z"), vr = cur(ro, vEnd), sc3 = T("ADBE Scale"), vs3 = cur(sc3, vEnd);
+      keys(ro, t0, [vr - 15, vr], [0, 1]);
+      keys(sc3, t0, [mul(vs3, 0.9), vs3], [0, 1]);
+      fadeKeys(t0, 0.6);
+    } else if (preset === "blur") {
+      var bl = getEffect("ADBE Gaussian Blur 2");
+      keys(bl.property(1), t0, [40, 0], [0, 1]);
+      fadeKeys(t0, 0.7);
+    } else if (preset === "wipe") {
+      var wp = getEffect("ADBE Linear Wipe");
+      wp.property(2).setValue({ left: 270, right: 90, up: 0, down: 180 }[dir]);
+      wp.property(3).setValue(Math.min(__lay.width || 200, 200) * 0.25);
+      keys(wp.property(1), t0, [100, 0], [0, 1]);
+    } else if (preset === "typewriter") {
+      var tp = __lay.property("ADBE Text Properties");
+      if (!tp) throw new Error("typewriter chỉ dùng cho text layer ('" + __lay.name + "').");
+      tp.property("ADBE Text Animators").addProperty("ADBE Text Animator");
+      var anims = __lay.property("ADBE Text Properties").property("ADBE Text Animators");
+      var an = anims.property(anims.numProperties);
+      an.name = "Typewriter";
+      an.property("ADBE Text Animator Properties").addProperty("ADBE Text Opacity");
+      an = anims.property(anims.numProperties);
+      an.property("ADBE Text Animator Properties").property("ADBE Text Opacity").setValue(0);
+      an.property("ADBE Text Selectors").addProperty("ADBE Text Selector");
+      an = anims.property(anims.numProperties);
+      var selStart = an.property("ADBE Text Selectors").property(1).property("ADBE Text Percent Start");
+      var a0 = selStart.addKey(t0), a1 = selStart.addKey(t0 + dur);
+      selStart.setValueAtKey(a0, mode === "in" ? 0 : 100);
+      selStart.setValueAtKey(a1, mode === "in" ? 100 : 0);
+      selStart.setInterpolationTypeAtKey(a0, KeyframeInterpolationType.LINEAR);
+      selStart.setInterpolationTypeAtKey(a1, KeyframeInterpolationType.LINEAR);
+    }
+    res.push({ layer: __lay.name, from: Math.round(t0 * 1000) / 1000, to: Math.round((t0 + dur) * 1000) / 1000 });
+  }
+  return { preset: preset, mode: mode, layers: res };
+`, { undoName: `Claude: ${a.preset} ${a.mode}` })
+      )
+  );
+
+  def(
+    "ae_copy_animation",
+    "Sao chép animation (keyframe kèm easing, expression; tuỳ chọn cả effect) từ một layer sang các layer khác. `timeOffset` dời thời gian, `stagger` lệch thêm cho mỗi layer đích, `alignToInPoint` canh theo in point của layer đích.",
+    {
+      comp: compArg,
+      from: layerArg,
+      to: layerList,
+      keyframes: z.boolean().default(true),
+      expressions: z.boolean().default(true),
+      effects: z.boolean().default(false).describe("thêm effect còn thiếu ở layer đích (cùng tên) trước khi chép"),
+      timeOffset: z.number().default(0),
+      stagger: z.number().default(0),
+      alignToInPoint: z.boolean().default(false),
+      replace: z.boolean().default(true).describe("xoá keyframe cũ của property đích trước khi chép"),
+    },
+    async (a) =>
+      text(
+        await runJsx(`
+  var c = findComp(${L(a.comp)}), src = findLayer(c, ${L(a.from)}), refs = ${L(a.to)}, out = [];
+  var props = [];
+  __walkProps(src, function (p) {
+    if ((${L(a.keyframes)} && p.numKeys > 0) || (${L(a.expressions)} && __hasExpr(p))) props.push(p);
+  });
+  if (!props.length) throw new Error("Layer '" + src.name + "' không có animation để chép.");
+  for (var n = 0; n < refs.length; n++) {
+    var dst = findLayer(c, refs[n]), done = [], skipped = [];
+    var off = ${a.timeOffset} + n * ${a.stagger} + (${L(a.alignToInPoint)} ? dst.inPoint - src.inPoint : 0);
+    if (${L(a.effects)}) {
+      var sp = src.property("ADBE Effect Parade"), dp = dst.property("ADBE Effect Parade");
+      for (var e = 1; sp && dp && e <= sp.numProperties; e++) {
+        var sfx = sp.property(e);
+        if (!dp.property(sfx.name) && dp.canAddProperty(sfx.matchName)) {
+          var nfx = dp.addProperty(sfx.matchName); nfx.name = sfx.name;
+          var nf = dst.property("ADBE Effect Parade").property(sfx.name);
+          for (var q = 1; q <= sfx.numProperties; q++) {
+            try { if (sfx.property(q).numKeys === 0 && sfx.property(q).propertyValueType !== PropertyValueType.NO_VALUE) nf.property(q).setValue(sfx.property(q).value); } catch (e2) {}
+          }
+        }
+      }
+    }
+    for (var i = 0; i < props.length; i++) {
+      var p = props[i], path = propPathOf(p), tp;
+      try { tp = findProp(dst, path); } catch (e3) { skipped.push(path.join(" > ")); continue; }
+      if (${L(a.keyframes)} && p.numKeys > 0) {
+        if (${L(a.replace)}) while (tp.numKeys > 0) tp.removeKey(1);
+        for (var k = 1; k <= p.numKeys; k++) { var d = __keyData(p, k); __restoreKey(tp, d, d.time + off); }
+      }
+      if (${L(a.expressions)} && __hasExpr(p)) tp.expression = p.expression;
+      done.push(p.name);
+    }
+    out.push({ layer: dst.name, copied: done, skipped: skipped });
+  }
+  return out;
+`)
+      )
+  );
+
+  // ---- Marker, mask ----
+  def(
+    "ae_add_markers",
+    "Thêm marker vào comp (bỏ trống layer) hoặc vào một layer. Mỗi marker: time (giây), comment, duration, label (0–16). `clear` xoá marker cũ trước.",
+    {
+      comp: compArg,
+      layer: layerArg.optional(),
+      markers: z.array(z.object({ time: z.number(), comment: z.string().default(""), duration: z.number().min(0).optional(), label: z.number().int().min(0).max(16).optional() })).min(1),
+      clear: z.boolean().default(false),
+    },
+    async (a) =>
+      text(
+        await runJsx(`
+  var c = findComp(${L(a.comp)});
+  var mp = ${a.layer !== undefined ? `findLayer(c, ${L(a.layer)}).property("ADBE Marker")` : "c.markerProperty"};
+  if (!mp) throw new Error("Không truy cập được marker (cần AE mới hơn cho marker của comp).");
+  if (${L(a.clear)}) while (mp.numKeys > 0) mp.removeKey(1);
+  var ms = ${L(a.markers)};
+  for (var i = 0; i < ms.length; i++) {
+    var mv = new MarkerValue(ms[i].comment);
+    if (ms[i].duration !== undefined) mv.duration = ms[i].duration;
+    if (ms[i].label !== undefined) mv.label = ms[i].label;
+    mp.setValueAtTime(ms[i].time, mv);
+  }
+  return { markers: mp.numKeys };
+`)
+      )
+  );
+
+  def(
+    "ae_add_mask",
+    "Thêm mask chữ nhật (có bo góc) hoặc ellipse vào layer. center/size theo toạ độ của layer; bỏ trống = phủ toàn bộ nội dung layer. Dùng propertyPath ['Masks', <tên>, 'Mask Path'|'Mask Feather'|'Mask Expansion'] để animate sau.",
+    {
+      comp: compArg,
+      layer: layerArg,
+      shape: z.enum(["rect", "ellipse"]).default("rect"),
+      center: z.array(z.number()).length(2).optional(),
+      size: z.array(z.number().positive()).length(2).optional(),
+      roundness: z.number().min(0).default(0).describe("bán kính bo góc (rect)"),
+      mode: z.enum(["add", "subtract", "intersect", "lighten", "darken", "difference", "none"]).default("add"),
+      feather: z.number().min(0).default(0),
+      expansion: z.number().default(0),
+      inverted: z.boolean().default(false),
+      name: z.string().optional(),
+    },
+    async (a) =>
+      text(
+        await runJsx(`
+  var c = findComp(${L(a.comp)}), l = findLayer(c, ${L(a.layer)});
+  var masks = l.property("ADBE Mask Parade");
+  if (!masks) throw new Error("Layer '" + l.name + "' không nhận mask.");
+  var r = l.sourceRectAtTime(c.time, false);
+  var ctr = ${a.center ? L(a.center) : "[r.left + r.width / 2, r.top + r.height / 2]"};
+  var sz = ${a.size ? L(a.size) : "[r.width, r.height]"};
+  var hw = sz[0] / 2, hh = sz[1] / 2, x = ctr[0], y = ctr[1];
+  var sh = new Shape(), v = [], it = [], ot = [];
+  if (${L(a.shape)} === "ellipse") {
+    var kx = hw * 0.5523, ky = hh * 0.5523;
+    v = [[x, y - hh], [x + hw, y], [x, y + hh], [x - hw, y]];
+    it = [[-kx, 0], [0, -ky], [kx, 0], [0, ky]];
+    ot = [[kx, 0], [0, ky], [-kx, 0], [0, -ky]];
+  } else {
+    var rr = Math.min(${a.roundness}, hw, hh);
+    if (rr <= 0) {
+      v = [[x - hw, y - hh], [x + hw, y - hh], [x + hw, y + hh], [x - hw, y + hh]];
+      it = [[0, 0], [0, 0], [0, 0], [0, 0]]; ot = it;
+    } else {
+      var kk = rr * 0.5523;
+      v = [[x - hw + rr, y - hh], [x + hw - rr, y - hh], [x + hw, y - hh + rr], [x + hw, y + hh - rr],
+           [x + hw - rr, y + hh], [x - hw + rr, y + hh], [x - hw, y + hh - rr], [x - hw, y - hh + rr]];
+      it = [[-kk, 0], [0, 0], [0, -kk], [0, 0], [kk, 0], [0, 0], [0, kk], [0, 0]];
+      ot = [[0, 0], [kk, 0], [0, 0], [0, kk], [0, 0], [-kk, 0], [0, 0], [0, -kk]];
+    }
+  }
+  sh.vertices = v; sh.inTangents = it; sh.outTangents = ot; sh.closed = true;
+  var m = masks.addProperty("ADBE Mask Atom"), mi = m.propertyIndex;
+  m = l.property("ADBE Mask Parade").property(mi);
+  ${a.name ? `m.name = ${L(a.name)};` : ""}
+  m.property("ADBE Mask Shape").setValue(sh);
+  m.maskMode = MaskMode.${a.mode.toUpperCase()};
+  if (${a.feather}) m.property("ADBE Mask Feather").setValue([${a.feather}, ${a.feather}]);
+  if (${a.expansion}) m.property("ADBE Mask Offset").setValue(${a.expansion});
+  m.inverted = ${L(a.inverted)};
+  return { layer: l.name, mask: m.name, index: mi };
+`)
+      )
+  );
+
+  // ---- Kiểm tra ----
+  def(
+    "ae_find_expression_errors",
+    "Liệt kê mọi expression đang lỗi trong một comp (hoặc cả project với wholeProject), kèm layer, propertyPath và thông báo lỗi.",
+    { comp: compArg, wholeProject: z.boolean().default(false) },
+    async (a) =>
+      text(
+        await runJsx(
+          `
+  var comps = [], out = [];
+  if (${L(a.wholeProject)}) { for (var i = 1; i <= app.project.numItems; i++) if (app.project.item(i) instanceof CompItem) comps.push(app.project.item(i)); }
+  else comps.push(findComp(${L(a.comp)}));
+  for (var j = 0; j < comps.length; j++) {
+    var c = comps[j];
+    for (var k = 1; k <= c.numLayers; k++) {
+      var l = c.layer(k);
+      __walkProps(l, function (p) {
+        if (!__hasExpr(p)) return;
+        try { p.valueAtTime(c.time, false); } catch (e) {}
+        if (p.expressionError) out.push({ comp: c.name, layer: k, layerName: l.name, path: propPathOf(p), error: p.expressionError });
+      });
+    }
+  }
+  return { errors: out, checkedComps: comps.length };
+`,
+          READ
+        )
+      )
+  );
+
+  // ---- Preset, font ----
+  def(
+    "ae_apply_preset",
+    "Tìm và áp animation preset .ffx (bộ Presets có sẵn của AE, vd 'Typewriter', 'Fade Up Characters', và User Presets) lên layer. Keyframe của preset bắt đầu ở `time` (mặc định in point của layer). listOnly=true chỉ tìm. Nếu nhiều preset khớp, trả về danh sách để chọn tên chính xác.",
+    {
+      comp: compArg,
+      layers: layerList.optional(),
+      preset: z.string().describe("tên (một phần) hoặc đường dẫn tuyệt đối tới file .ffx"),
+      time: z.number().optional(),
+      listOnly: z.boolean().default(false),
+    },
+    async (a) =>
+      text(
+        await runJsx(`
+  var q = ${L(a.preset)}, file = null, matches = [];
+  if (/\\.ffx$/i.test(q) && new File(q).exists) file = new File(q);
+  else {
+    if (!$.global.__aeMcpPresets) {
+      var roots = [], list = [];
+      var app1 = new Folder(Folder.appPackage.fsName + "/Presets"), app2 = new Folder(Folder.appPackage.parent.fsName + "/Presets");
+      if (app1.exists) roots.push(app1); if (app2.exists) roots.push(app2);
+      var docs = new Folder(Folder.myDocuments.fsName + "/Adobe");
+      if (docs.exists) { var vs = docs.getFiles(); for (var v = 0; v < vs.length; v++) { var up = new Folder(vs[v].fsName + "/User Presets"); if (up.exists) roots.push(up); } }
+      var scan = function scanFolder(f, d) {
+        if (d > 6) return;
+        var fs = f.getFiles();
+        for (var i = 0; i < fs.length; i++) {
+          if (fs[i] instanceof Folder) scanFolder(fs[i], d + 1);
+          else if (/\\.ffx$/i.test(fs[i].name)) list.push(fs[i].fsName);
+        }
+      };
+      for (var r = 0; r < roots.length; r++) scan(roots[r], 0);
+      $.global.__aeMcpPresets = list;
+    }
+    var all = $.global.__aeMcpPresets, ql = q.toLowerCase().replace(/\\.ffx$/, "");
+    for (var j = 0; j < all.length; j++) {
+      var base = decodeURI(all[j].replace(/^.*[\\\\\\/]/, "")).replace(/\\.ffx$/i, "");
+      if (base.toLowerCase() === ql) { file = new File(all[j]); matches = [all[j]]; break; }
+      if (base.toLowerCase().indexOf(ql) >= 0) matches.push(all[j]);
+    }
+    if (!file && matches.length === 1) file = new File(matches[0]);
+  }
+  if (${L(a.listOnly)} || !file) {
+    var names = [];
+    for (var m = 0; m < matches.length && m < 40; m++) names.push(decodeURI(matches[m].replace(/^.*?Presets[\\\\\\/]/, "")));
+    if (!${L(a.listOnly)} && !names.length) throw new Error("Không tìm thấy preset khớp '" + q + "'.");
+    return { matches: names, total: matches.length, applied: false, hint: names.length > 1 ? "Truyền tên đầy đủ của một preset để áp." : undefined };
+  }
+  var c = findComp(${L(a.comp)}), refs = ${L(a.layers || [])}, done = [];
+  if (!refs.length) throw new Error("Cần layers để áp preset.");
+  for (var n = 0; n < refs.length; n++) {
+    var l = findLayer(c, refs[n]);
+    for (var s = 1; s <= c.numLayers; s++) c.layer(s).selected = false;
+    l.selected = true;
+    c.time = ${a.time !== undefined ? a.time : "l.inPoint"};
+    l.applyPreset(file);
+    done.push(l.name);
+  }
+  return { applied: true, preset: decodeURI(file.name), layers: done };
+`)
+      )
+  );
+
+  def(
+    "ae_find_fonts",
+    "Tìm font đã cài theo tên (family/style/PostScript). Trả về postScriptName để dùng cho ae_add_text_layer. Cần AE 2024 trở lên.",
+    { query: z.string().default(""), limit: z.number().int().min(1).max(200).default(40) },
+    async (a) =>
+      text(
+        await runJsx(
+          `
+  if (!app.fonts || !app.fonts.allFonts) throw new Error("Cần After Effects 2024 (24.0) trở lên để liệt kê font.");
+  var q = ${L(a.query.toLowerCase())}, all = app.fonts.allFonts, out = [], total = 0;
+  for (var i = 0; i < all.length; i++) {
+    var fam = all[i];
+    for (var j = 0; j < fam.length; j++) {
+      var f = fam[j], s = (f.familyName + " " + f.styleName + " " + f.postScriptName).toLowerCase();
+      if (s.indexOf(q) < 0) continue;
+      total++;
+      if (out.length < ${a.limit}) out.push({ postScriptName: f.postScriptName, family: f.familyName, style: f.styleName });
+    }
+  }
+  return { fonts: out, total: total };
+`,
+          READ
+        )
+      )
+  );
+
+  // ---- Âm thanh ----
+  def(
+    "ae_audio_react",
+    "Cho một property chuyển động theo âm thanh: chạy Convert Audio to Keyframes trên layer audio (tạo layer 'Audio Amplitude'), rồi gắn expression linear() vào property đích. inputRange mặc định = min/max biên độ thực tế. axis: chỉ tác động một thành phần (0=x, 1=y…) với property dạng mảng. Lệnh menu tìm theo tên tiếng Anh.",
+    {
+      comp: compArg,
+      audioLayer: layerArg,
+      layer: layerArg.describe("layer đích"),
+      propertyPath: propPathArg,
+      outputRange: z.array(z.number()).length(2).describe("[giá trị khi im lặng, giá trị khi to nhất], vd Scale [100,130]"),
+      inputRange: z.array(z.number()).length(2).optional(),
+      channel: z.enum(["both", "left", "right"]).default("both"),
+      axis: z.number().int().min(0).max(2).optional(),
+      add: z.boolean().default(false).describe("cộng vào giá trị hiện có thay vì thay thế"),
+    },
+    async (a) =>
+      text(
+        await runJsx(`
+  var c = findComp(${L(a.comp)}), au = findLayer(c, ${L(a.audioLayer)}), target = findLayer(c, ${L(a.layer)});
+  if (!au.hasAudio) throw new Error("Layer '" + au.name + "' không có audio.");
+  var targetIndex = target.index;
+  for (var s = 1; s <= c.numLayers; s++) c.layer(s).selected = false;
+  au.selected = true;
+  c.openInViewer();
+  var cmd = app.findMenuCommandId("Convert Audio to Keyframes");
+  if (!cmd) throw new Error("Không tìm thấy lệnh 'Convert Audio to Keyframes' (AE không chạy tiếng Anh?). Hãy chạy lệnh này thủ công rồi dùng ae_set_expression.");
+  app.executeCommand(cmd);
+  var amp = c.layer(1);
+  if (amp.name.indexOf("Audio Amplitude") < 0) throw new Error("Không tạo được layer Audio Amplitude.");
+  amp.name = "Audio Amplitude - " + au.name;
+  var ch = { left: 1, right: 2, both: 3 }[${L(a.channel)}];
+  var slider = amp.property("ADBE Effect Parade").property(ch).property(1);
+  var lo = 1e9, hi = -1e9;
+  for (var k = 1; k <= slider.numKeys; k++) { var v = slider.keyValue(k); if (v < lo) lo = v; if (v > hi) hi = v; }
+  var inR = ${a.inputRange ? L(a.inputRange) : "[lo, hi]"};
+  target = c.layer(targetIndex + 1); // layer mới chèn lên đầu đẩy index xuống 1
+  var p = findProp(target, ${L(a.propertyPath)});
+  var core = "var a = thisComp.layer(" + __aeJson(amp.name) + ").effect(" + ch + ")(1);\\n" +
+             "var v = linear(a, " + inR[0] + ", " + inR[1] + ", ${a.outputRange[0]}, ${a.outputRange[1]});\\n";
+  var expr;
+  if (${a.axis !== undefined ? "true" : "false"}) expr = core + "var r = value.slice(); r[${a.axis ?? 0}] = ${a.add ? `r[${a.axis ?? 0}] + v` : "v"}; r";
+  else expr = core + "if (value instanceof Array) { var r = []; for (var i = 0; i < value.length; i++) r.push(${a.add ? "value[i] + v" : "v"}); r } else ${a.add ? "value + v" : "v"}";
+  p.expression = expr;
+  return { amplitudeLayer: amp.name, amplitudeRange: [lo, hi], inputRange: inR, target: target.name, property: p.name, expressionError: p.expressionError || null };
+`)
+      )
+  );
+
+  // ---- Undo ----
+  def(
+    "ae_undo",
+    "Hoàn tác (Edit > Undo) một hoặc nhiều bước trong After Effects. Mỗi lần gọi tool trước đó là một bước.",
+    { steps: z.number().int().min(1).max(20).default(1) },
+    async (a) =>
+      text(
+        await runJsx(
+          `
+  for (var i = 0; i < ${a.steps}; i++) app.executeCommand(16); // 16 = Edit > Undo
+  return { undone: ${a.steps} };
+`,
+          READ
+        )
+      )
+  );
+}

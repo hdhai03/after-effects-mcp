@@ -4,11 +4,12 @@ MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effect
 
 ## Kiến trúc
 - `server/tools.js` — **danh sách tool dùng chung** (`createTools(ctx)`): mỗi tool có zod shape + handler sinh ExtendScript và gọi `ctx.runJsx`. MCP server và panel đều dùng file này.
+- `server/tools-motion.js` — nhóm tool đọc/sửa animation (`addMotionTools`), `SELECTION_JSX` (dùng chung với panel) và `MOTION_GUIDE` (hướng dẫn motion gửi kèm trong MCP `instructions` và system prompt của panel).
 - `server/jsx.js` — `buildScript` (runtime + undo group + bắt lỗi; ghi kết quả ra file hoặc `return` chuỗi JSON cho evalScript; `undoName: null` = không mở undo group), `unwrapResult`, `checkSyntax` (ES3 bằng acorn).
 - `server/index.js` — MCP server (`@modelcontextprotocol/sdk` + `zod@3`). Ghi script ra file `.jsx` tạm rồi chạy:
   `osascript -e 'tell application "Adobe After Effects 20xx" to DoScriptFile "<path>"'`
 - Script trong AE bọc code trong `app.beginUndoGroup` và ghi kết quả `{ok, result | error, line}` ra file JSON tạm; server đọc file đó.
-- `server/runtime.jsx` — helper ExtendScript dùng chung: `__aeJson` (AE không có JSON), `findComp`, `findLayer`, `findProp` (có bí danh matchName cho group cấp layer, cho phép bỏ `Transform`), `rgb`, `toAeValue`, `propValue`, `dumpProp`, `layerInfo`. Lỗi "không tìm thấy" luôn kèm danh sách tên hợp lệ để Claude tự sửa.
+- `server/runtime.jsx` — helper ExtendScript dùng chung: `__aeJson` (AE không có JSON), `findComp`, `findLayer`, `findProp` (có bí danh matchName cho group cấp layer, cho phép bỏ `Transform`), `rgb`, `toAeValue`, `propValue`, `dumpProp`, `layerInfo`, `propPathOf`, `__walkProps`, `__easeKey`/`__applyEase`, `__keyData`/`__restoreKey` (AE không có API dời key: đọc, xoá, tạo lại). Lỗi "không tìm thấy" luôn kèm danh sách tên hợp lệ để Claude tự sửa.
 - osascript được bọc `with timeout` (AppleScript mặc định chỉ chờ 120s); `runJsx(body, { timeoutMs })` cho lệnh dài.
 - Tên app AE: tự dò trong `/Applications`, hoặc env `AE_APP_NAME` (map từ `user_config.ae_app_name` trong `manifest.json`).
 - `panel/` — extension CEP (`CSXS/manifest.xml`, AE 22+, `--enable-nodejs --mixed-context`). `panel/src` được esbuild bundle thành `panel/dist/panel.js` (IIFE, platform browser, module Node để external và lấy bằng `require` của CEP — **không dùng tiền tố `node:`** trong code panel/`server/tools.js`, Node của CEP cũ không hỗ trợ).
@@ -23,13 +24,14 @@ MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effect
 - Luôn nhúng giá trị từ người dùng vào JSX bằng `L(v)` (= `JSON.stringify`), không nối chuỗi thô.
 - Ưu tiên matchName (`"ADBE Transform Group"`, `"ADBE Position"`…) để chạy được trên AE khác ngôn ngữ.
 - Sau khi `addProperty` trên shape layer, lấy lại reference từ layer (reference cũ có thể bị vô hiệu).
-- Thêm tool mới: thêm vào `server/tools.js` (tự có ở cả MCP server và panel), cập nhật mảng `tools` trong `manifest.json`, thêm lệnh gọi mẫu vào `test/dry-run.mjs` (test fail nếu thiếu) và sửa số lượng tool (17) trong `test/panel.mjs`, `test/pack.mjs`.
+- Thêm tool mới: thêm vào `server/tools.js` hoặc `server/tools-motion.js` (tự có ở cả MCP server và panel), cập nhật mảng `tools` trong `manifest.json` (các test lấy số lượng tool từ đây), thêm lệnh gọi mẫu vào `test/dry-run.mjs` (test fail nếu thiếu). Tool có logic đáng kể: thêm test chạy trên `test/ae-sim.mjs` trong `test/motion.mjs` (mở rộng mô phỏng nếu cần API mới).
+- Tool chỉ đọc gọi `runJsx(body, { undoName: null })` để không tạo bước Undo rỗng.
 - Không ghi ký tự U+2028/U+2029 thật vào file JSX — dùng escape `\u2028`.
 - Tăng `version` trong `manifest.json`, `package.json` và `panel/CSXS/manifest.xml` khi phát hành.
 
 ## Lệnh
 - `npm install`
-- `npm test` — dry run (`AE_DRY_RUN=1`): gọi mọi tool, parse JSX sinh ra bằng acorn `ecmaVersion: 3` (bắt let/const/arrow…), kiểm tra manifest khớp danh sách tool và version khớp package.json. Không cần AE.
+- `npm test` — dry run (`AE_DRY_RUN=1`): gọi mọi tool, parse JSX sinh ra bằng acorn `ecmaVersion: 3` (bắt let/const/arrow…), kiểm tra manifest khớp danh sách tool và version khớp package.json; `test/motion.mjs` chạy JSX thật trên mô hình AE giả lập (`test/ae-sim.mjs`, Node `vm`); test panel. Không cần AE. Mô phỏng chỉ gần đúng: vẫn phải thử trên AE thật.
 - `npm run validate` — kiểm tra `manifest.json`.
 - `npm run pack` — build `dist/After-Effects-MCP.mcpb` (bấm đúp để cài lại vào Claude Desktop). `npm run test:pack` kiểm tra server trong gói chạy được.
 - `.mcpbignore`: thư mục gốc phải có `/` ở đầu (`/dist/`). Viết `dist/` trần sẽ loại luôn `node_modules/@modelcontextprotocol/sdk/dist` → server trong `.mcpb` không chạy (lỗi của v1.0–1.1).
@@ -41,4 +43,6 @@ MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effect
 - v1.0.0: 12 tool (project info, comp, text, shape, solid/null/adjustment/camera/light, keyframes + easing, expression, effect, modify layer, preview frame, render, run_jsx).
 - v1.1.0: thêm `ae_set_property`, `ae_get_layer_properties`, `ae_layer_action`, `ae_import_file`, `ae_save_project`; render chỉ render comp được chọn + timeout dài; easing `hold`; màu `#RGB`; text `\n` → `\r`; lỗi có gợi ý tên hợp lệ; test kiểm tra ES3.
 - v1.2.0: panel chat trong AE (backend Claude Code hoặc API key), @mention layer/effect/property; tách `server/tools.js` dùng chung; sửa `.mcpbignore` làm hỏng gói `.mcpb`.
+- v1.3.0 (tham khảo các MCP motion khác: Dakkshin/a-y-ibrahim/TheLlamainator after-effects-mcp, kumoproductions/mcp-aftereffects, dha-aa/ae-motion, rive-mcp, blender-mcp): 30 tool — thêm `ae_describe_comp`, `ae_get_selection`, `ae_get_keyframes`, `ae_edit_keyframes`, `ae_animate`, `ae_copy_animation`, `ae_add_markers`, `ae_add_mask`, `ae_find_expression_errors`, `ae_apply_preset`, `ae_find_fonts`, `ae_audio_react`, `ae_undo`; preview nhiều frame; `sequence`; track matte; hướng dẫn motion trong MCP instructions.
+- Chưa kiểm chứng trên AE thật: matchName/index tham số của Gaussian Blur, Linear Wipe; tên menu "Convert Audio to Keyframes" (chỉ AE tiếng Anh); lệnh Undo id 16; đường dẫn thư mục Presets.
 - Chưa được kiểm thử trên After Effects thật — khi có lỗi thực tế, sửa và ghi chú ở đây.

@@ -37,26 +37,17 @@ Mọi thay đổi Claude làm đều là một bước Undo (Cmd/Ctrl+Z).
 claude mcp add after-effects -- node "$(pwd)/server/index.js"
 ```
 
-## Tool
-| Tool | Việc |
+## Tool (30)
+| Nhóm | Tool |
 |---|---|
-| `ae_get_project_info` | Xem project, comp, layer, footage, comp/layer đang chọn |
-| `ae_create_comp` | Tạo composition |
-| `ae_add_text_layer` | Thêm text (font, màu, stroke, tracking, leading) |
-| `ae_add_shape_layer` | Thêm hình chữ nhật / ellipse |
-| `ae_add_layer` | Solid, null, adjustment, camera, light |
-| `ae_set_keyframes` | Keyframe với easing linear / easy / easeIn / easeOut / hold |
-| `ae_set_property` | Đặt giá trị tĩnh (scale, opacity, màu, source text…) |
-| `ae_get_layer_properties` | Đọc cây property, giá trị, keyframe, expression |
-| `ae_set_expression` | Gán expression, trả lỗi expression nếu có |
-| `ae_add_effect` | Thêm effect và chỉnh tham số |
-| `ae_modify_layer` | Tên, thời gian, parent, 3D, blend mode, text, solo/lock/motion blur |
-| `ae_layer_action` | Xoá, nhân bản, sắp xếp, precompose |
-| `ae_import_file` | Import ảnh/video/audio/PSD, thêm vào comp |
-| `ae_preview_frame` | Render một frame để Claude tự xem |
-| `ae_render` | Render comp ra file (không đụng các item khác trong queue) |
-| `ae_save_project` | Lưu / Save As project |
-| `ae_run_jsx` | Chạy ExtendScript tuỳ ý |
+| **Đọc** | `ae_get_project_info` · `ae_describe_comp` (toàn cảnh comp: layer, effect, animation, marker) · `ae_get_selection` (đang chọn gì trong timeline) · `ae_get_layer_properties` · `ae_get_keyframes` |
+| **Tạo** | `ae_create_comp` · `ae_add_text_layer` · `ae_add_shape_layer` · `ae_add_layer` (solid/null/adjustment/camera/light) · `ae_import_file` · `ae_add_mask` · `ae_add_markers` |
+| **Animate** | `ae_animate` (motion dựng sẵn: fade, slide, rise, pop, scale, rotate, blur, wipe, typewriter — vào/ra, có stagger, easing đã tinh chỉnh) · `ae_set_keyframes` · `ae_edit_keyframes` (xoá, dời, co giãn, đổi easing, đổi giá trị) · `ae_copy_animation` · `ae_set_expression` · `ae_audio_react` · `ae_apply_preset` (.ffx) |
+| **Sửa** | `ae_set_property` · `ae_modify_layer` (kể cả track matte) · `ae_layer_action` (xoá, nhân bản, sắp xếp, nối tiếp, precompose) · `ae_add_effect` · `ae_find_fonts` |
+| **Kiểm tra & xuất** | `ae_preview_frame` (một frame hoặc dải frame để xem chuyển động) · `ae_find_expression_errors` · `ae_undo` · `ae_render` · `ae_save_project` |
+| **Tuỳ ý** | `ae_run_jsx` |
+
+MCP server gửi kèm hướng dẫn motion design (thời lượng, easing, stagger) cho Claude; panel dùng cùng hướng dẫn đó.
 
 `propertyPath` nhận tên hiển thị hoặc matchName; có thể bỏ `Transform` (vd `["Opacity"]`), và các group cấp layer (`Transform`, `Effects`, `Masks`, `Text`, `Contents`) chạy được cả trên AE không phải tiếng Anh.
 
@@ -65,7 +56,7 @@ claude mcp add after-effects -- node "$(pwd)/server/index.js"
 - `AE_TIMEOUT_MS` — thời gian chờ mặc định cho mỗi lệnh (120000). `ae_render` có `timeoutMinutes` riêng.
 
 ## Phát triển
-- `npm test` — dry run mọi tool (parse JSX theo chuẩn **ES3**), kiểm tra `manifest.json`; test logic panel (mention, MCP endpoint HTTP với client MCP SDK thật, tham số Claude Code).
+- `npm test` — dry run mọi tool (parse JSX theo chuẩn **ES3**), kiểm tra `manifest.json`; chạy JSX thật của các tool animation trên mô hình AE giả lập (`test/ae-sim.mjs`); test logic panel (mention, MCP endpoint HTTP với client MCP SDK thật, tham số Claude Code).
 - `npm run test:ui` — build panel rồi chạy trong Chromium với CEP giả và Claude API giả lập: gõ `@`, gửi tin, vòng gọi tool.
 - `npm run test:pack` — build `.mcpb`, giải nén và khởi động server bên trong.
 - `npm run build:panel`, `npm run install-panel`, `npm run validate`, `npm run pack`.
