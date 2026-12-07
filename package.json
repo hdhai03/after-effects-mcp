@@ -1,6 +1,6 @@
 {
   "name": "ae-mcp",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "MCP server và panel chat Claude cho Adobe After Effects",
   "main": "server/index.js",
   "scripts": {
@@ -10,7 +10,9 @@
     "install-panel": "npm run build:panel && node scripts/install-panel.mjs",
     "pack": "mkdir -p dist && npx -y @anthropic-ai/mcpb pack . dist/After-Effects-MCP.mcpb",
     "validate": "npx -y @anthropic-ai/mcpb validate manifest.json",
-    "test:pack": "npm run pack && node test/pack.mjs"
+    "test:pack": "npm run pack && node test/pack.mjs",
+    "release:build": "node scripts/build-release.mjs",
+    "test:release": "node test/release.mjs"
   },
   "author": "Hoàng Đức Hải",
   "license": "MIT",

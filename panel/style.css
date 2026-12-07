@@ -81,3 +81,11 @@ details.thinking div { white-space: pre-wrap; font-size: 11px; padding: 2px 0 2p
 #mention-popup .item .k { color: var(--dim); width: 44px; flex: none; font-size: 10px; padding-top: 1px; }
 #mention-popup .head { padding: 3px 8px; color: var(--dim); font-size: 10px; border-bottom: 1px solid var(--line); }
 #mention-popup .none { padding: 6px 8px; color: var(--dim); }
+
+.badge.link { cursor: pointer; }
+.badge.link:hover { color: var(--fg); border-color: #666; }
+#update-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; background: rgba(217, 119, 87, 0.14); border-bottom: 1px solid var(--accent); }
+#update-banner[hidden] { display: none; }
+#update-banner span { flex: 1; }
+#update-banner .err { width: 100%; color: var(--err); font-size: 11px; }
+#settings .update-row { display: flex; align-items: center; gap: 8px; }

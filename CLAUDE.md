@@ -19,6 +19,7 @@ MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effect
   - `mentions.js` — `@mention` → khối `<ae_context>` / `<ae_mentions>` (comp, index layer, `propertyPath`) gửi kèm tin nhắn. Không phụ thuộc DOM.
   - `backends/api.js` — `@anthropic-ai/sdk` (browser, `dangerouslyAllowBrowser`), vòng lặp tool tự viết, `eager_input_streaming` + tự validate input bằng zod, `fallbacks: "default"`.
   - `backends/claude-code.js` — mỗi lượt chạy `claude -p --output-format stream-json`, `--resume` để giữ hội thoại; PATH lấy từ login shell (app GUI trên macOS không có PATH của shell).
+  - `updater.js` — tự cập nhật từ GitHub Release (`releases/latest`, asset `Claude-AE-Panel-v*.zip`), dùng `https` của Node (theo redirect, token chỉ gửi cho api.github.com), giải nén bằng `unzip`/`tar`, chép đè lên thư mục extension (`getSystemPath("extension")`) rồi `location.reload()`. Repo public nên không cần token; ô GitHub token trong Cài đặt chỉ dùng nếu repo về lại private. Không cập nhật thư mục lạ hoặc bản dev.
   - `mcp-http.js` — MCP server HTTP tối giản (JSON-RPC, không SSE) trên 127.0.0.1 + Bearer token cho Claude Code.
 
 ## Quy tắc khi sửa
@@ -38,6 +39,7 @@ MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effect
 - `npm run pack` — build `dist/After-Effects-MCP.mcpb` (bấm đúp để cài lại vào Claude Desktop). `npm run test:pack` kiểm tra server trong gói chạy được.
 - `.mcpbignore`: thư mục gốc phải có `/` ở đầu (`/dist/`). Viết `dist/` trần sẽ loại luôn `node_modules/@modelcontextprotocol/sdk/dist` → server trong `.mcpb` không chạy (lỗi của v1.0–1.1).
 - `npm run test:ui` — panel trong Chromium (Playwright có sẵn) với CEP giả + Claude API giả lập.
+- **Phát hành (làm sau mỗi lần cập nhật):** tăng version 3 nơi → commit, push → `npm run release:build` (tạo `dist/release/After-Effects-MCP-v<ver>.mcpb` và `Claude-AE-Panel-v<ver>.zip` kèm script cài Mac/Windows) → `npm run test:release` → tạo GitHub Release tag `v<ver>` bằng `gh api` và upload 2 file (`uploads.github.com`) → gửi link release cho người dùng. Tên asset phải giữ dạng `Claude-AE-Panel-v*.zip` vì panel tìm theo tên này.
 - `npm run install-panel` — build + cài panel vào thư mục CEP, bật PlayerDebugMode (`AE_CEP_DIR` để đổi thư mục, `--no-debug-mode`).
 - Chạy thật: mở AE, bật *Settings → Scripting & Expressions → Allow Scripts to Write Files and Access Network*, cho phép quyền Automation khi macOS hỏi.
 
@@ -47,5 +49,6 @@ MCP server (stdio, Node ESM) cho phép Claude điều khiển Adobe After Effect
 - v1.2.0: panel chat trong AE (backend Claude Code hoặc API key), @mention layer/effect/property; tách `server/tools.js` dùng chung; sửa `.mcpbignore` làm hỏng gói `.mcpb`.
 - v1.3.0 (tham khảo các MCP motion khác: Dakkshin/a-y-ibrahim/TheLlamainator after-effects-mcp, kumoproductions/mcp-aftereffects, dha-aa/ae-motion, rive-mcp, blender-mcp): 30 tool — thêm `ae_describe_comp`, `ae_get_selection`, `ae_get_keyframes`, `ae_edit_keyframes`, `ae_animate`, `ae_copy_animation`, `ae_add_markers`, `ae_add_mask`, `ae_find_expression_errors`, `ae_apply_preset`, `ae_find_fonts`, `ae_audio_react`, `ae_undo`; preview nhiều frame; `sequence`; track matte; hướng dẫn motion trong MCP instructions.
 - v1.4.0: `ae_camera_move`, `ae_batch`, `ae_try_change`; chế độ chỉ đọc + tắt `ae_run_jsx` (MCP server và panel); annotation `readOnlyHint`.
-- Chưa kiểm chứng trên AE thật: camera Point of Interest = `"ADBE Anchor Point"` của camera, `setRovingAtKey` cho orbit; matchName/index tham số của Gaussian Blur, Linear Wipe; tên menu "Convert Audio to Keyframes" (chỉ AE tiếng Anh); lệnh Undo id 16; đường dẫn thư mục Presets.
+- v1.5.0: bản phát hành build sẵn trên GitHub Releases (`.mcpb` + zip panel có script cài), nút cập nhật trong panel.
+- Chưa kiểm chứng trên AE thật: tự cập nhật panel (đường dẫn `getSystemPath("extension")`, quyền ghi thư mục extension); camera Point of Interest = `"ADBE Anchor Point"` của camera, `setRovingAtKey` cho orbit; matchName/index tham số của Gaussian Blur, Linear Wipe; tên menu "Convert Audio to Keyframes" (chỉ AE tiếng Anh); lệnh Undo id 16; đường dẫn thư mục Presets.
 - Chưa được kiểm thử trên After Effects thật — khi có lỗi thực tế, sửa và ghi chú ở đây.

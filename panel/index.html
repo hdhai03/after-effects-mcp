@@ -10,10 +10,13 @@
     <header>
       <span class="title">Claude</span>
       <span id="backend-badge" class="badge"></span>
+      <span id="version-badge" class="badge link" title="Kiểm tra cập nhật"></span>
       <span class="spacer"></span>
       <button id="new-chat" class="icon" title="Cuộc trò chuyện mới">＋</button>
       <button id="toggle-settings" class="icon" title="Cài đặt">⚙</button>
     </header>
+
+    <div id="update-banner" hidden></div>
 
     <section id="settings" hidden>
       <label>Kết nối
@@ -42,6 +45,12 @@
       </div>
       <label class="check"><input id="s-readOnly" type="checkbox" /> Chỉ đọc — Claude chỉ xem project, không sửa</label>
       <label class="check"><input id="s-allowRunJsx" type="checkbox" /> Cho phép chạy ExtendScript tuỳ ý (<code>ae_run_jsx</code>)</label>
+      <div class="update-row">
+        <button id="check-update">Kiểm tra cập nhật</button>
+        <span id="update-status" class="hint"></span>
+      </div>
+      <label>GitHub token (không bắt buộc) <input id="s-githubToken" type="password" placeholder="bỏ trống" autocomplete="off" /></label>
+      <p class="hint">Chỉ cần nếu repo chuyển về private: fine-grained token, chỉ repo after-effects-mcp, quyền Contents: Read-only.</p>
       <button id="close-settings">Xong</button>
     </section>
 

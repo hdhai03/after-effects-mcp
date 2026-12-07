@@ -10,12 +10,13 @@ import { startMcpHttpServer } from "./mcp-http.js";
 import { createApiBackend, describeApiError } from "./backends/api.js";
 import { createClaudeCodeBackend } from "./backends/claude-code.js";
 import pkg from "../../package.json";
+import { getLatestRelease, installPanelUpdate, compareVersions, normalizeExtensionPath, openUrl } from "./updater.js";
 
 const VERSION = pkg.version;
 const $ = (id) => document.getElementById(id);
 
 // ---------- Cài đặt (localStorage của panel) ----------
-const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "", readOnly: false, allowRunJsx: true };
+const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "", readOnly: false, allowRunJsx: true, githubToken: "" };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("ae-claude-settings") || "{}") };
 const saveSettings = () => localStorage.setItem("ae-claude-settings", JSON.stringify(settings));
 
@@ -348,7 +349,7 @@ refreshSelection();
 
 // ---------- Cài đặt + chat mới ----------
 const settingsEl = $("settings");
-const FIELDS = ["backend", "apiKey", "model", "effort", "claudePath", "ccModel", "readOnly", "allowRunJsx"];
+const FIELDS = ["backend", "apiKey", "model", "effort", "claudePath", "ccModel", "readOnly", "allowRunJsx", "githubToken"];
 const isCheck = (el) => el.type === "checkbox";
 
 function syncSettingsForm() {
@@ -379,3 +380,60 @@ $("new-chat").addEventListener("click", newChat);
 syncSettingsForm();
 if (settings.backend === "api" && !settings.apiKey) settingsEl.hidden = false;
 input.focus();
+
+// ---------- Cập nhật từ GitHub Release ----------
+const banner = $("update-banner");
+const updateStatus = $("update-status");
+$("version-badge").textContent = "v" + VERSION;
+let latest = null;
+
+function extensionDir() {
+  const cep = window.__adobe_cep__;
+  return cep && cep.getSystemPath ? normalizeExtensionPath(cep.getSystemPath("extension")) : "";
+}
+
+function showBanner() {
+  if (!latest || compareVersions(latest.version, VERSION) <= 0) { banner.hidden = true; return; }
+  banner.hidden = false;
+  banner.innerHTML =
+    `<span>Có bản mới <b>v${esc(latest.version)}</b></span>` +
+    (latest.assets.panel ? `<button id="do-update" class="primary">Cập nhật panel</button>` : "") +
+    `<button id="open-release">Xem</button>`;
+  $("open-release").addEventListener("click", () => openUrl(latest.url));
+  const btn = $("do-update");
+  if (btn) btn.addEventListener("click", doUpdate);
+}
+
+async function checkForUpdate(manual = false) {
+  if (manual) updateStatus.textContent = "Đang kiểm tra…";
+  try {
+    latest = await getLatestRelease({ token: settings.githubToken });
+    const newer = compareVersions(latest.version, VERSION) > 0;
+    updateStatus.textContent = newer ? `Có bản mới v${latest.version}.` : `Đang dùng bản mới nhất (v${VERSION}).`;
+    showBanner();
+  } catch (e) {
+    updateStatus.textContent = String(e.message || e);
+  }
+}
+
+async function doUpdate() {
+  if (busy) return;
+  const btn = $("do-update");
+  const say = (t) => { if (btn) btn.textContent = t; };
+  try {
+    btn && (btn.disabled = true);
+    await installPanelUpdate({ asset: latest.assets.panel, extensionDir: extensionDir(), token: settings.githubToken, onProgress: say });
+    say("Xong, đang tải lại…");
+    setTimeout(() => location.reload(), 600);
+  } catch (e) {
+    btn && (btn.disabled = false);
+    say("Cập nhật panel");
+    banner.insertAdjacentHTML("beforeend", `<div class="err">${esc(e.message || e)}</div>`);
+  }
+}
+
+$("check-update").addEventListener("click", () => checkForUpdate(true));
+$("version-badge").addEventListener("click", () => { settingsEl.hidden = false; checkForUpdate(true); });
+setTimeout(() => checkForUpdate(false), 3000);
+setInterval(() => checkForUpdate(false), 6 * 3600 * 1000);
+
