@@ -439,14 +439,18 @@ function showBanner() {
 }
 
 async function checkForUpdate(manual = false) {
-  if (manual) updateStatus.textContent = "Đang kiểm tra…";
+  const btn = $("check-update");
+  if (manual) { updateStatus.textContent = "Đang kiểm tra…"; btn.disabled = true; btn.textContent = "Đang kiểm tra…"; }
   try {
     latest = await getLatestRelease();
     const newer = compareVersions(latest.version, VERSION) > 0;
     updateStatus.textContent = newer ? `Có bản mới v${latest.version}.` : `Đang dùng bản mới nhất (v${VERSION}).`;
     showBanner();
   } catch (e) {
-    updateStatus.textContent = String(e.message || e);
+    updateStatus.textContent = "Không kiểm tra được: " + String(e.message || e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Kiểm tra cập nhật";
   }
 }
 

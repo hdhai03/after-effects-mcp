@@ -36,12 +36,26 @@ export function pickAssets(release) {
   };
 }
 
+/**
+ * URL → object cấu hình cho http(s).get. Không đưa thẳng object URL vào http.get: trong panel CEP (--mixed-context)
+ * `URL` toàn cục là URL của trình duyệt, Node không nhận ra và coi nó như options → mất đường dẫn (request về "/").
+ */
+export function requestOptions(url, headers) {
+  const u = new URL(String(url));
+  return {
+    protocol: u.protocol,
+    hostname: u.hostname.replace(/^\[|\]$/g, ""),
+    port: u.port ? Number(u.port) : undefined,
+    path: (u.pathname || "/") + (u.search || ""),
+    headers,
+  };
+}
+
 function request(url, { accept = "application/vnd.github+json", hops = 0 } = {}) {
   return new Promise((resolve, reject) => {
-    const u = new URL(url);
-    const lib = u.protocol === "http:" ? http : https;
-    const headers = { "User-Agent": "claude-ae-panel", Accept: accept };
-    const req = lib.get(u, { headers }, (res) => {
+    const opts = requestOptions(url, { "User-Agent": "claude-ae-panel", Accept: accept });
+    const lib = opts.protocol === "http:" ? http : https;
+    const req = lib.get(opts, (res) => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
         res.resume();
         if (hops > 5) return reject(new Error("Quá nhiều lần chuyển hướng khi tải."));
@@ -63,7 +77,9 @@ export async function getLatestRelease({ apiBase = "https://api.github.com" } = 
   if (r.status === 404) throw new Error("Chưa có bản phát hành nào trên GitHub.");
   if (r.status === 403 || r.status === 429) throw new Error("GitHub tạm giới hạn số lần kiểm tra. Thử lại sau ít phút.");
   if (r.status !== 200) throw new Error(`GitHub trả về lỗi ${r.status}.`);
-  const rel = JSON.parse(r.body.toString("utf8"));
+  let rel;
+  try { rel = JSON.parse(r.body.toString("utf8")); } catch { throw new Error("Phản hồi của GitHub không đọc được."); }
+  if (!rel || typeof rel.tag_name !== "string") throw new Error("Phản hồi của GitHub không phải bản phát hành (kiểm tra kết nối mạng / proxy).");
   return { version: rel.tag_name.replace(/^v/, ""), tag: rel.tag_name, url: rel.html_url, notes: rel.body || "", assets: pickAssets(rel) };
 }
 

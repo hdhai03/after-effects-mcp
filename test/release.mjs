@@ -68,8 +68,29 @@ await assert.rejects(getLatestRelease({ apiBase: `http://127.0.0.1:${empty.addre
 empty.close();
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const apiBase = `http://127.0.0.1:${server.address().port}`;
+// Giả lập panel CEP (--mixed-context): `URL` toàn cục là URL của trình duyệt, không phải class URL của Node.
+// http.get không nhận ra object này → nếu đưa thẳng vào, request sẽ đi về "/" (lỗi của v1.5–1.6.1).
+const NodeURL = globalThis.URL;
+globalThis.URL = class BrowserURL {
+  constructor(u, base) {
+    const n = new NodeURL(u, base);
+    for (const k of ["href", "protocol", "host", "hostname", "port", "pathname", "search", "hash", "origin"]) this[k] = n[k];
+  }
+  toString() { return this.href; }
+};
+// Node trong CEP (cũ hơn) chỉ nhận object URL của chính Node; object khác bị coi là options và tham số thứ 2
+// ({headers}) bị hiểu thành callback → phản hồi không bao giờ được xử lý, nút "Kiểm tra cập nhật" treo mãi.
+// Bắt chước hành vi đó: chỉ chấp nhận http.get(options có `path`, callback).
+const realGet = http.get;
+http.get = function (input, cb) {
+  if (typeof input !== "object" || typeof input.path !== "string" || typeof cb !== "function") {
+    throw new Error("updater phải gọi http.get(options có path, callback) để chạy được trên Node của CEP");
+  }
+  return realGet.call(this, input, cb);
+};
 try {
   const rel = await getLatestRelease({ apiBase });
+  assert.ok(seen.some((x) => x.url === "/repos/hdhai03/after-effects-mcp/releases/latest"), "phải gọi đúng đường dẫn API");
   assert.equal(rel.version, "99.0.0");
   assert.equal(rel.assets.panel.name, "Claude-AE-Panel-v99.0.0.zip");
 
@@ -90,6 +111,8 @@ try {
   console.log("ok - từ chối cập nhật vào thư mục lạ / thư mục mã nguồn");
 } finally {
   server.close();
+  globalThis.URL = NodeURL;
+  http.get = realGet;
 }
 
 assert.ok(compareVersions("1.10.0", "v1.9.9") > 0 && compareVersions("1.5.0", "1.5.0") === 0 && compareVersions("1.4.9", "1.5") < 0);
