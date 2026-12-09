@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "after-effects-mcp",
   "display_name": "After Effects MCP",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Cho Claude điều khiển Adobe After Effects trên macOS: comp, layer, keyframe với easing chính xác, animate chữ, shape, camera, học từ video ref, thư viện công thức, render.",
   "author": {
     "name": "Hoàng Đức Hải"
@@ -206,6 +206,10 @@
     {
       "name": "ae_render_status",
       "description": "Tiến độ render nền"
+    },
+    {
+      "name": "ae_learn_animation",
+      "description": "Học animation bạn tự làm: lưu công thức + ghi chú"
     },
     {
       "name": "ae_run_jsx",

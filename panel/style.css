@@ -102,3 +102,5 @@ details.thinking div { white-space: pre-wrap; font-size: 11px; padding: 2px 0 2p
 .msg.user .thumbs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .msg.user .thumbs img { max-height: 90px; max-width: 100%; border-radius: 3px; }
 .status.restored { text-align: center; font-size: 10px; }
+.chip.learn { border-color: var(--accent); color: var(--accent); }
+.chip.learn:hover { background: var(--accent); color: #fff; }

@@ -348,6 +348,22 @@ function renderSelection(sel) {
     chip.addEventListener("click", () => insertMention(r));
     selBar.appendChild(chip);
   }
+  // Học animation người dùng vừa tự làm trên các layer đang chọn
+  if (sel.layers.length) {
+    const learn = document.createElement("button");
+    learn.className = "chip learn";
+    learn.title = "Claude đọc keyframe thật của các layer đang chọn, lưu thành công thức và ghi vào ghi chú motion";
+    learn.textContent = "✦ Học animation này";
+    learn.addEventListener("click", () => learnSelection(sel));
+    selBar.appendChild(learn);
+  }
+}
+
+function learnSelection(sel) {
+  if (busy) return;
+  const labels = sel.layers.map((l) => "@" + registry.add({ kind: "layer", comp: sel.comp, index: l.index, name: l.name, type: l.type }));
+  input.value = `Học cách mình animate ${labels.join(" ")}: phân tích, lưu thành công thức và ghi vào ghi chú motion (ae_learn_animation).`;
+  send();
 }
 
 async function refreshSelection() {

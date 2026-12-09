@@ -23,7 +23,7 @@ export const READ_ONLY_TOOLS = new Set([
 // Không gộp được vào ae_batch / ae_try_change: có xử lý phía Node, hoặc tự quản lý undo.
 const NOT_BATCHABLE = new Set([
   "ae_preview_frame", "ae_render", "ae_save_project", "ae_undo", "ae_batch", "ae_try_change", "ae_self_test",
-  "ae_reference_frames", "ae_compare_reference", "ae_library_save", "ae_library_list", "ae_motion_notes", "ae_render_status",
+  "ae_reference_frames", "ae_compare_reference", "ae_library_save", "ae_library_list", "ae_motion_notes", "ae_render_status", "ae_learn_animation",
 ]);
 
 /** Lọc danh sách tool theo cấu hình: readOnly chỉ giữ tool đọc; allowRunJsx=false bỏ ae_run_jsx. */

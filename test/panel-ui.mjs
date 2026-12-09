@@ -37,6 +37,7 @@ const responses = [
   sse([start, ...textBlock(0, "Panel đang ở chế độ chỉ đọc."), ...end("end_turn")]),
   sse([start, ...textBlock(0, "Ảnh ref là tiêu đề bay từ dưới lên."), ...end("end_turn")]),
   sse([start, ...textBlock(0, "Vẫn nhớ cuộc trò chuyện trước."), ...end("end_turn")]),
+  sse([start, ...textBlock(0, "Đã học và lưu công thức."), ...end("end_turn")]),
 ];
 
 const browser = await chromium.launch();
@@ -104,7 +105,7 @@ await page.addInitScript(() => {
 
 await page.goto("http://panel.local/index.html");
 await page.waitForSelector("#selection .chip");
-const chips = await page.$$eval("#selection .chip", (els) => els.map((e) => e.textContent));
+const chips = await page.$$eval("#selection .chip:not(.learn)", (els) => els.map((e) => e.textContent));
 assert.deepEqual(chips, ["@Title/Glow", "@BG"]);
 
 // Gõ @ → chọn từ danh sách gợi ý
@@ -195,6 +196,14 @@ await page.fill("#input", "nhớ gì không");
 await page.keyboard.press("Enter");
 await page.waitForFunction(() => document.querySelectorAll(".msg.assistant .text").length === 5);
 assert.equal(requests[4].body.messages.length, 9);
+
+// Nút "Học animation này" trên thanh Đang chọn → gửi yêu cầu học kèm mention các layer đang chọn
+await page.click("#selection .chip.learn");
+await page.waitForFunction(() => document.querySelectorAll(".msg.assistant .text").length === 6);
+const learnMsg = requests[5].body.messages.at(-1).content;
+assert.match(learnMsg, /<ae_mentions>\n@Title = layer 3 "Title"[\s\S]*@BG = layer 5 "BG"/);
+assert.match(learnMsg, /Học cách mình animate @Title @BG: .*ae_learn_animation/);
+assert.match(requests[5].body.system, /you CAN save/);
 assert.deepEqual(errors, []);
 
 await browser.close();

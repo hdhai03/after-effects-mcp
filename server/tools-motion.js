@@ -39,7 +39,8 @@ export const MOTION_GUIDE = `Motion design defaults (override when the user asks
 - Offset positions modestly (40–150px); don't fly things in from off-screen unless asked.
 - After animating, check the motion with ae_preview_frame using times/count (several frames across the animation), not just one frame.
 
-Learning and reuse:
+Learning and reuse (you CAN save — never tell the user that saving or file writing is disabled; these tools write to ~/Documents/AE Claude and work in every project and chat):
+- When the user animated something themselves and asks you to learn / remember / save it, call ae_learn_animation (defaults to the selected layers): it measures the real keyframes, saves a reusable recipe and adds a summary line to the user's motion notes. Then explain in a few lines what you learned.
 - The user's style notes live in ae_motion_notes; read them before animating for this user, and append a short line when they state a lasting preference ("lần sau luôn…", "nhớ là…").
 - Before building a common motion from scratch, check ae_library_list for a saved recipe and apply it with ae_library_apply.
 - Recreating a reference video: ae_reference_frames (overview, then dense frames around each move) → describe timing, easing, layout, stagger in numbers → build → ae_compare_reference and iterate until it matches → offer to save with ae_library_save, writing the analysis into notes.`;

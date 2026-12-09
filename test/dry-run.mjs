@@ -81,6 +81,8 @@ const calls = [
  ["ae_compare_reference", { count: 3, refOffset: 0.5 }],
  ["ae_library_save", { name: "Logo Bounce", layers: [1, "Title"], description: "x", tags: ["logo"] }],
  ["ae_library_list", {}],
+ ["ae_learn_animation", {}],
+ ["ae_learn_animation", { layers: ["Title", 2], name: "FXT Text In", notes: "nhẹ, êm" }],
  ["ae_library_apply", { name: "Logo Bounce", layers: [1, 2], stagger: 0.1, timeScale: 1.2 }],
  ["ae_motion_notes", {}],
  ...["fade", "rise", "drop", "slide", "scale", "pop", "blur", "rotate"].map((preset) => ["ae_text_animate", { layers: ["Title"], preset }]),

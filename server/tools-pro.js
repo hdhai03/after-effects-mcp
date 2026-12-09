@@ -7,6 +7,7 @@ import path from "path";
 import { execFile, spawn } from "child_process";
 import { resolveCurve, bezierExpressionFn, EASING_NAMES } from "./easing.js";
 import { readNotes, writeNotes, notesPath, recipeDir, listRecipes, readRecipe, libraryDir } from "./userdata.js";
+import { analyzeRecipe } from "./learn.js";
 
 const L = (v) => JSON.stringify(v);
 const text = (v) => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -376,20 +377,8 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
   );
 
   // ---------- 3. Thư viện công thức animation ----------
-  def(
-    "ae_library_save",
-    "Lưu animation của một hoặc nhiều layer thành công thức trong thư viện (~/Documents/AE Claude/library): keyframe thật kèm easing, expression, effect và mô tả. Dùng lại ở mọi project/cuộc trò chuyện bằng ae_library_apply. Lưu cả mô tả bằng lời (nhịp, cảm giác, nguồn ref) vào `notes`.",
-    {
-      name: z.string().min(1),
-      comp: compArg,
-      layers: layerList,
-      description: z.string().default(""),
-      tags: z.array(z.string()).default([]),
-      notes: z.string().optional().describe("markdown: phân tích ref, cách dùng"),
-      includeEffects: z.boolean().default(true),
-      overwrite: z.boolean().default(false),
-    },
-    async (a) => {
+  /** Lưu animation của các layer thành công thức; dùng bởi ae_library_save và ae_learn_animation. */
+  async function saveRecipe(a) {
       const dir = recipeDir(a.name);
       if (!dryRun && fs.existsSync(path.join(dir, "recipe.json")) && !a.overwrite) {
         throw new Error(`Đã có công thức "${a.name}". Truyền overwrite: true để ghi đè.`);
@@ -440,7 +429,7 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
 `,
         READ
       );
-      if (data && data.dryRun) return text(data);
+      if (data && data.dryRun) return { dryRun: true, recipe: { name: a.name, layers: [] } };
       const recipe = {
         name: a.name, description: a.description, tags: a.tags, savedAt: new Date().toISOString(),
         source: { comp: data.comp, size: [data.width, data.height], fps: data.fps }, duration: data.duration, layers: data.layers,
@@ -449,7 +438,88 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
       fs.writeFileSync(path.join(dir, "recipe.json"), JSON.stringify(recipe, null, 2));
       if (a.notes) fs.writeFileSync(path.join(dir, "notes.md"), a.notes);
       const keys = data.layers.reduce((s, l) => s + l.props.reduce((t, p) => t + p.keys.length, 0), 0);
-      return text({ saved: a.name, folder: dir, layers: data.layers.length, keyframes: keys, duration: data.duration });
+      return { saved: a.name, folder: dir, layers: data.layers.length, keyframes: keys, duration: data.duration, recipe };
+  }
+
+  def(
+    "ae_library_save",
+    "Lưu animation của một hoặc nhiều layer thành công thức trong thư viện (~/Documents/AE Claude/library): keyframe thật kèm easing, expression, effect và mô tả. Dùng lại ở mọi project/cuộc trò chuyện bằng ae_library_apply. Lưu cả mô tả bằng lời (nhịp, cảm giác, nguồn ref) vào `notes`.",
+    {
+      name: z.string().min(1),
+      comp: compArg,
+      layers: layerList,
+      description: z.string().default(""),
+      tags: z.array(z.string()).default([]),
+      notes: z.string().optional().describe("markdown: phân tích ref, cách dùng"),
+      includeEffects: z.boolean().default(true),
+      overwrite: z.boolean().default(false),
+    },
+    async (a) => {
+      const r = await saveRecipe(a);
+      delete r.recipe;
+      return text(r);
+    }
+  );
+
+  def(
+    "ae_learn_animation",
+    "HỌC cách người dùng tự animate: đọc keyframe thật của các layer (mặc định: layer đang chọn trong timeline), phân tích thời lượng, quãng đường, đường cong easing (cubic-bezier + tên gần nhất), độ lệch giữa các layer; LƯU thành công thức trong thư viện (dùng lại bằng ae_library_apply ở mọi project) và GHI một dòng tóm tắt vào ghi chú motion. Dùng khi người dùng nói 'học cái này', 'nhớ cách mình animate', 'lưu lại animation này'.",
+    {
+      comp: compArg,
+      layers: layerList.optional().describe("bỏ trống = các layer đang chọn"),
+      name: z.string().optional().describe("tên công thức; bỏ trống = đặt theo tên layer"),
+      description: z.string().default(""),
+      tags: z.array(z.string()).default([]),
+      notes: z.string().optional().describe("nhận xét thêm bằng lời (cảm giác, khi nào dùng) để lưu kèm"),
+      addToMotionNotes: z.boolean().default(true),
+    },
+    async (a) => {
+      let refs = a.layers;
+      let compName = a.comp;
+      if (!refs) {
+        const sel = await runJsx(
+          `
+  var c = findComp(${L(a.comp)}), out = [];
+  for (var i = 0; i < c.selectedLayers.length; i++) out.push(c.selectedLayers[i].index);
+  return { comp: c.name, layers: out };
+`,
+          READ
+        );
+        if (sel && sel.dryRun) refs = [1];
+        else {
+          if (!sel.layers.length) throw new Error("Chưa chọn layer nào. Chọn các layer đã animate trong timeline, hoặc truyền layers.");
+          refs = sel.layers;
+          compName = sel.comp;
+        }
+      }
+      // tên mặc định theo layer; tránh ghi đè công thức cũ
+      let name = a.name;
+      if (!name) {
+        const first = typeof refs[0] === "string" ? refs[0] : `layer ${refs[0]}`;
+        name = `Học từ ${first}${refs.length > 1 ? ` +${refs.length - 1}` : ""}`;
+      }
+      if (!dryRun) {
+        let n = 2, base = name;
+        while (fs.existsSync(path.join(recipeDir(name), "recipe.json"))) name = `${base} (${n++})`;
+      }
+      const saved = await saveRecipe({ name, comp: compName, layers: refs, description: a.description, tags: ["học từ người dùng", ...a.tags], includeEffects: true, overwrite: false });
+      if (saved.dryRun) return text(saved);
+      if (!saved.keyframes) {
+        fs.rmSync(saved.folder, { recursive: true, force: true });
+        throw new Error("Các layer này chưa có keyframe hoặc expression nào để học.");
+      }
+      const analysis = analyzeRecipe(saved.recipe);
+      const md = [`# ${name}`, "", a.description || "", "## Phân tích (tự động)", ...analysis.lines.map((l) => `- ${l}`), "", a.notes ? `## Nhận xét\n${a.notes}` : "", "", `Áp lại: ae_library_apply "${name}"`].join("\n");
+      fs.writeFileSync(path.join(saved.folder, "notes.md"), md);
+      let noteLine = null;
+      if (a.addToMotionNotes) {
+        const day = new Date().toISOString().slice(0, 10);
+        const ease = analysis.easings.length ? ` Easing: ${analysis.easings.join(", ")}.` : "";
+        const st = analysis.stagger ? ` Lệch ${analysis.stagger}s giữa các layer.` : "";
+        noteLine = `- [${day}] Đã học "${name}" (${analysis.total}s).${ease}${st}${a.notes ? " " + a.notes : ""} Dùng lại: ae_library_apply "${name}".`;
+        writeNotes(readNotes().replace(/\s*$/, "\n") + noteLine + "\n");
+      }
+      return text({ learned: name, folder: saved.folder, keyframes: saved.keyframes, analysis: analysis.lines, easings: analysis.easings, stagger: analysis.stagger, addedToMotionNotes: noteLine });
     }
   );
 
