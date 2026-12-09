@@ -2,6 +2,7 @@
 //   motion-notes.md   — ghi chú motion (style, quy tắc) Claude đọc trước khi làm
 //   library/<tên>/    — công thức animation (recipe.json + notes.md + ảnh ref)
 //   chats/            — lịch sử chat của panel theo từng project
+//   references/       — bài phân tích video ref (ae_save_reference_study)
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -12,6 +13,7 @@ export function dataDir() {
 export const notesPath = () => path.join(dataDir(), "motion-notes.md");
 export const libraryDir = () => path.join(dataDir(), "library");
 export const chatsDir = () => path.join(dataDir(), "chats");
+export const referencesDir = () => path.join(dataDir(), "references");
 
 const NOTES_TEMPLATE = `# Ghi chú motion của tôi
 
@@ -37,7 +39,7 @@ export function readNotes() {
 }
 
 /** Phần ghi chú thật (bỏ phần hướng dẫn của file mẫu) để chèn vào prompt; rỗng nếu chưa viết gì. */
-export function notesForPrompt(maxChars = 6000) {
+export function notesForPrompt(maxChars = 10000) {
   let t;
   try { t = readNotes(); } catch { return ""; }
   if (t.trim() === NOTES_TEMPLATE.trim()) return "";

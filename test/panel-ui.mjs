@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { READ_ONLY_TOOLS } from "../server/tools.js";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -157,7 +158,7 @@ await page.fill("#input", "xoá layer BG");
 await page.keyboard.press("Enter");
 await page.waitForFunction(() => document.querySelectorAll(".msg.assistant .text").length === 3);
 const third = requests[2].body;
-assert.equal(third.tools.length, 11); // READ_ONLY_TOOLS
+assert.equal(third.tools.length, READ_ONLY_TOOLS.size);
 assert.match(third.system, /READ-ONLY MODE/);
 assert.equal(third.messages.length, 5); // hội thoại vẫn tiếp tục
 await page.click("#toggle-settings");

@@ -1,6 +1,6 @@
 {
   "name": "ae-mcp",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "description": "MCP server và panel chat Claude cho Adobe After Effects",
   "main": "server/index.js",
   "scripts": {

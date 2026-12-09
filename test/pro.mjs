@@ -196,6 +196,25 @@ await test("ae_learn_animation: báo rõ khi chưa chọn layer hoặc layer ch�
   assert.ok(!listRecipes().some((x) => x.name.startsWith("Học từ layer 1") && x.layers === 1 && x.name.includes("Tĩnh")));
 });
 
+await test("ae_list_media + ae_save_reference_study: học cả thư mục video ref (tên có dấu cách như thư mục Clipo)", async ({ call }) => {
+  const boards = path.join(dataDir, "Clipo 2.0 Beta", "Boards");
+  fs.mkdirSync(path.join(boards, "Board 1"), { recursive: true });
+  for (const f of ["Board 1/intro.mp4", "Board 1/logo.MOV", "Board 1/thumb.jpg", "outro.webm", ".hidden.mp4", "notes.txt"]) fs.writeFileSync(path.join(boards, f), "x");
+  let r = await call("ae_list_media", { folder: boards });
+  eq(r.files.map((f) => f.name), ["intro.mp4", "logo.MOV", "outro.webm"]);
+  r = await call("ae_list_media", { folder: boards, types: ["video", "image"], recursive: false });
+  eq(r.files.map((f) => f.name), ["outro.webm"]);
+  await assert.rejects(call("ae_list_media", { folder: path.join(boards, "không có") }), /Không có thư mục/);
+
+  const s1 = await call("ae_save_reference_study", { video: path.join(boards, "Board 1/intro.mp4"), title: "Intro chữ to", analysis: "## Nhịp\nChữ vào 0.4s", keyPoints: ["Tiêu đề vào trong 0.4s, easeOutExpo, lệch 2 frame mỗi từ.", "Chuyển cảnh bằng mask wipe ngang 0.3s."], tags: ["title"] });
+  assert.match(fs.readFileSync(s1.saved, "utf8"), /^# Intro chữ to\n\n- Video: .*intro\.mp4\n- Ngày học: \d{4}-\d{2}-\d{2}\n- Tag: title\n\n## Nhịp/);
+  const s2 = await call("ae_save_reference_study", { video: "~/x.mp4", title: "Intro chữ to", analysis: "khác" });
+  assert.match(s2.saved, /intro-chu-to-2\.md$/);
+  const notes = (await call("ae_motion_notes", {})).notes;
+  assert.match(notes, /## Học từ video ref\n- \[Intro chữ to\] Tiêu đề vào trong 0\.4s, easeOutExpo, lệch 2 frame mỗi từ\.\n- \[Intro chữ to\] Chuyển cảnh bằng mask wipe ngang 0\.3s\.\n$/);
+  assert.equal(notes.split("## Học từ video ref").length, 2, "chỉ một tiêu đề mục");
+});
+
 // ---- Khung hình, dữ liệu ----
 await test("ae_reframe_comp: 9:16 và 1:1 giữ cạnh ngắn; nền phủ kín, chữ thu vừa khung kể cả keyframe", async ({ comp, addLayer, call, items }) => {
   comp._build = (c) => {

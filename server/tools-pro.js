@@ -6,7 +6,7 @@ import os from "os";
 import path from "path";
 import { execFile, spawn } from "child_process";
 import { resolveCurve, bezierExpressionFn, EASING_NAMES } from "./easing.js";
-import { readNotes, writeNotes, notesPath, recipeDir, listRecipes, readRecipe, libraryDir } from "./userdata.js";
+import { readNotes, writeNotes, notesPath, recipeDir, listRecipes, readRecipe, libraryDir, referencesDir, recipeSlug } from "./userdata.js";
 import { analyzeRecipe } from "./learn.js";
 
 const L = (v) => JSON.stringify(v);
@@ -274,7 +274,7 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
   // ---------- 2. Video ref → frame, so sánh ----------
   def(
     "ae_reference_frames",
-    "Phân tích video/ảnh động tham khảo: import vào project, tạo comp 'REF <tên>' và trả về các frame dạng ảnh để Claude xem nhịp, bố cục, easing. Mặc định 12 frame trải đều; dùng start/end + count để xem dày quanh một đoạn chuyển động, hoặc times. Comp REF được giữ lại để so sánh bằng ae_compare_reference.",
+    "Phân tích video/ảnh động tham khảo: import vào project, tạo comp 'REF <tên>' và trả về các frame dạng ảnh để Claude xem nhịp, bố cục, easing. Mặc định 12 frame trải đều; dùng start/end + count để xem dày quanh một đoạn chuyển động, hoặc times. Comp REF được giữ lại để so sánh bằng ae_compare_reference; khi chỉ học (không dựng lại) đặt keepInProject=false để dọn comp và footage tạm.",
     {
       path: z.string().describe("đường dẫn file video, cho phép ~"),
       count: z.number().int().min(2).max(24).default(12),
@@ -282,6 +282,7 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
       end: z.number().min(0).optional(),
       times: z.array(z.number().min(0)).min(1).max(24).optional(),
       maxSize: z.number().int().min(160).max(1280).default(480),
+      keepInProject: z.boolean().default(true).describe("false: xoá comp REF và footage vừa import sau khi lấy frame"),
     },
     async (a) => {
       const file = expandHome(a.path);
@@ -289,17 +290,20 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
       const tag = `ref-${Date.now()}-${counter++}`;
       const r = await runJsx(
         `
-  var f = new File(${L(file)}), item = null;
+  var f = new File(${L(file)}), item = null, newItem = false, newComp = false;
   for (var i = 1; i <= app.project.numItems; i++) {
     var it = app.project.item(i);
     try { if (it instanceof FootageItem && it.file && it.file.fsName === f.fsName) { item = it; break; } } catch (e) {}
   }
-  if (!item) item = app.project.importFile(new ImportOptions(f));
+  if (!item) {
+    try { item = app.project.importFile(new ImportOptions(f)); newItem = true; }
+    catch (e) { throw new Error("After Effects không mở được file này (định dạng không hỗ trợ?): " + f.name); }
+  }
   if (!item.hasVideo) throw new Error("File không có hình.");
   var name = "REF " + item.name, c = null;
   for (var j = 1; j <= app.project.numItems; j++) { var x = app.project.item(j); if (x instanceof CompItem && x.name === name) { c = x; break; } }
   var fps = item.frameRate || 30, dur = item.duration || 5;
-  if (!c) { c = app.project.items.addComp(name, item.width, item.height, item.pixelAspect || 1, dur, fps); c.layers.add(item); }
+  if (!c) { c = app.project.items.addComp(name, item.width, item.height, item.pixelAspect || 1, dur, fps); c.layers.add(item); newComp = true; }
   var times = ${L(a.times || null)};
   if (!times) {
     var s = ${a.start ?? 0}, e = Math.min(${a.end ?? "dur"}, dur - c.frameDuration), n = ${a.count};
@@ -313,17 +317,92 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
     c.saveFrameToPng(t, ff);
     out.push({ time: Math.round(t * 1000) / 1000, frame: Math.round(t * fps), file: ff.fsName });
   }
-  return { comp: c.name, width: item.width, height: item.height, fps: fps, duration: dur, frames: out };
+  return { comp: c.name, compId: c.id, itemId: item.id, newComp: newComp, newItem: newItem, width: item.width, height: item.height, fps: fps, duration: dur, frames: out };
 `,
         { undoName: "Claude: video ref" }
       );
       if (r && r.dryRun) return text(r);
-      const content = [{ type: "text", text: JSON.stringify({ comp: r.comp, size: [r.width, r.height], fps: r.fps, duration: r.duration }) }];
+      const content = [{ type: "text", text: JSON.stringify({ file: path.basename(file), comp: a.keepInProject ? r.comp : undefined, size: [r.width, r.height], fps: r.fps, duration: r.duration }) }];
       for (const fr of r.frames) {
         content.push({ type: "text", text: `REF ${fr.time}s (frame ${fr.frame})` });
         content.push(await imageBlock(fr.file, a.maxSize));
       }
+      // Dọn sau khi frame đã ghi xong (saveFrameToPng bất đồng bộ): chỉ xoá những gì lần gọi này tạo ra
+      if (!a.keepInProject && (r.newComp || r.newItem)) {
+        await runJsx(
+          `
+  for (var i = app.project.numItems; i >= 1; i--) {
+    var it = app.project.item(i);
+    if ((${L(r.newComp)} && it.id === ${L(r.compId)}) || (${L(r.newItem)} && it.id === ${L(r.itemId)})) it.remove();
+  }
+  return true;
+`,
+          { undoName: null }
+        );
+      }
       return { content };
+    }
+  );
+
+  const MEDIA = { video: /\.(mp4|mov|m4v|avi|mkv|webm|gif|mxf)$/i, image: /\.(png|jpe?g|webp|tiff?|psd|heic)$/i };
+  def(
+    "ae_list_media",
+    "Liệt kê video (và tuỳ chọn ảnh) trong một thư mục trên máy người dùng, kể cả thư mục con: đường dẫn, dung lượng, ngày sửa. Dùng trước khi học hàng loạt video ref bằng ae_reference_frames. Chỉ đọc.",
+    {
+      folder: z.string().describe("đường dẫn thư mục, cho phép ~"),
+      types: z.array(z.enum(["video", "image"])).default(["video"]),
+      recursive: z.boolean().default(true),
+      limit: z.number().int().min(1).max(500).default(200),
+    },
+    async (a) => {
+      const root = expandHome(a.folder);
+      if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`Không có thư mục: ${root}`);
+      const out = [];
+      let skipped = 0;
+      const walk = (dir, depth) => {
+        let names;
+        try { names = fs.readdirSync(dir); } catch { return; }
+        for (const n of names.sort()) {
+          if (n.startsWith(".")) continue;
+          const f = path.join(dir, n);
+          let st;
+          try { st = fs.statSync(f); } catch { continue; }
+          if (st.isDirectory()) { if (a.recursive && depth < 8) walk(f, depth + 1); continue; }
+          const kind = a.types.find((t) => MEDIA[t].test(n));
+          if (!kind) continue;
+          if (out.length >= a.limit) { skipped++; continue; }
+          out.push({ path: f, name: n, kind, sizeMB: Math.round((st.size / 1048576) * 10) / 10, modified: st.mtime.toISOString().slice(0, 10) });
+        }
+      };
+      walk(root, 0);
+      return text({ folder: root, count: out.length, notListed: skipped || undefined, files: out });
+    }
+  );
+
+  def(
+    "ae_save_reference_study",
+    "Lưu bài phân tích một video ref vào ~/Documents/AE Claude/references/<tên>.md (bố cục, nhịp, easing, chuyển cảnh, typography, màu…) và ghi các điểm chính (keyPoints, mỗi điểm một câu ngắn, có số đo) vào ghi chú motion để áp dụng khi làm việc với người dùng. Gọi sau khi đã xem frame bằng ae_reference_frames.",
+    {
+      video: z.string().describe("đường dẫn video đã phân tích"),
+      title: z.string().describe("tên ngắn cho bài phân tích"),
+      analysis: z.string().describe("markdown: phân tích chi tiết"),
+      keyPoints: z.array(z.string()).max(8).default([]).describe("điểm rút ra để thêm vào ghi chú motion"),
+      tags: z.array(z.string()).default([]),
+    },
+    async (a) => {
+      const dir = referencesDir();
+      fs.mkdirSync(dir, { recursive: true });
+      let slug = recipeSlug(a.title), file = path.join(dir, slug + ".md"), n = 2;
+      while (fs.existsSync(file)) file = path.join(dir, `${slug}-${n++}.md`);
+      const day = new Date().toISOString().slice(0, 10);
+      fs.writeFileSync(file, [`# ${a.title}`, "", `- Video: ${expandHome(a.video)}`, `- Ngày học: ${day}`, a.tags.length ? `- Tag: ${a.tags.join(", ")}` : "", "", a.analysis.trim(), ""].filter((l, i) => l !== "" || i !== 4).join("\n"));
+      if (a.keyPoints.length) {
+        let notes = readNotes();
+        if (!notes.includes("## Học từ video ref")) notes = notes.replace(/\s*$/, "\n\n## Học từ video ref\n");
+        notes = notes.replace(/\s*$/, "\n") + a.keyPoints.map((k) => `- [${a.title}] ${k.trim()}`).join("\n") + "\n";
+        writeNotes(notes);
+      }
+      return text({ saved: file, addedToMotionNotes: a.keyPoints.length });
     }
   );
 
