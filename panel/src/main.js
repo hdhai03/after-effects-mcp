@@ -224,14 +224,26 @@ async function send() {
   try {
     let selection = lastSelection;
     try { selection = await getSelection(); } catch {}
-    const content = messageContent(buildUserMessage(text || "(xem ảnh đính kèm)", selection, registry), images);
+    // Học từ những lần người dùng tự chỉnh animation Claude làm lần trước (tự động, không tốn lượt của Claude)
+    let learnedNote = "";
+    if (!settings.readOnly) {
+      try {
+        const r = await toolByName("ae_learn_from_edits").handler({ quiet: true });
+        const changes = JSON.parse(r.content[0].text).changes || [];
+        if (changes.length) {
+          view.status("Đã học từ chỉnh sửa của bạn: " + changes.join("; "));
+          learnedNote = `<ae_learned_edits>\nNgười dùng đã tự chỉnh animation bạn làm lần trước (đã ghi vào mục "Bạn hay chỉnh"): ${changes.join("; ")}\n</ae_learned_edits>\n\n`;
+        }
+      } catch {}
+    }
+    const content = messageContent(learnedNote + buildUserMessage(text || "(xem ảnh đính kèm)", selection, registry), images);
     await backend().send({
       content,
       signal: controller.signal,
       onEvent: (ev) => {
         if (ev.type === "text") view.text(ev.delta);
         else if (ev.type === "thinking") view.thinking(ev.delta);
-        else if (ev.type === "tool_start") view.toolStart(ev);
+        else if (ev.type === "tool_start") { view.toolStart(ev); noteAnimated(ev); }
         else if (ev.type === "tool_end") view.toolEnd(ev);
         else if (ev.type === "status") view.status(ev.text);
         else if (ev.type === "done") view.done(ev.costUsd);
@@ -241,6 +253,7 @@ async function send() {
     if (controller.signal.aborted) view.status("Đã dừng.");
     else view.error(settings.backend === "api" ? describeApiError(err) : String((err && err.message) || err));
   } finally {
+    await snapshotAnimated();
     setBusy(false);
     controller = null;
     persistChat();
@@ -474,6 +487,30 @@ $("check-update").addEventListener("click", () => checkForUpdate(true));
 $("version-badge").addEventListener("click", () => { settingsEl.hidden = false; checkForUpdate(true); });
 setTimeout(() => checkForUpdate(false), 3000);
 setInterval(() => checkForUpdate(false), 6 * 3600 * 1000);
+
+// ---------- Tự chụp lại animation Claude vừa làm (để học khi người dùng chỉnh lại) ----------
+const toolByName = (n) => allTools.find((t) => t.name === n);
+const ANIM_TOOLS = new Set(["ae_set_keyframes", "ae_animate", "ae_edit_keyframes", "ae_library_apply", "ae_copy_animation"]);
+let animated = new Map(); // comp → Set(layer)
+
+function noteAnimated(ev) {
+  const name = String(ev.name || "").replace(/^mcp__after-effects__/, "");
+  if (!ANIM_TOOLS.has(name) || !ev.input) return;
+  const i = ev.input, key = i.comp || "";
+  const layers = [].concat(i.layer ?? [], i.layers ?? [], i.to ?? []);
+  if (!layers.length) return;
+  if (!animated.has(key)) animated.set(key, new Set());
+  layers.forEach((l) => animated.get(key).add(l));
+}
+
+async function snapshotAnimated() {
+  const todo = animated;
+  animated = new Map();
+  if (settings.readOnly) return;
+  for (const [comp, layers] of todo) {
+    try { await toolByName("ae_snapshot_animation").handler({ comp: comp || undefined, layers: [...layers] }); } catch {}
+  }
+}
 
 // ---------- Lịch sử chat theo project ----------
 let currentProject = null, projectLoaded = false;

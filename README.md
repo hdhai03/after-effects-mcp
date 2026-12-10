@@ -44,7 +44,7 @@ Mọi thay đổi Claude làm đều là một bước Undo (Cmd/Ctrl+Z).
 claude mcp add after-effects -- node "$(pwd)/server/index.js"
 ```
 
-## Tool (50)
+## Tool (54)
 | Nhóm | Tool |
 |---|---|
 | **Đọc** | `ae_get_project_info` · `ae_describe_comp` · `ae_get_selection` · `ae_get_layer_properties` · `ae_get_keyframes` |
@@ -52,7 +52,7 @@ claude mcp add after-effects -- node "$(pwd)/server/index.js"
 | **Animate** | `ae_animate` (motion dựng sẵn) · `ae_text_animate` (chữ theo ký tự/từ/dòng) · `ae_camera_move` · `ae_set_keyframes` · `ae_edit_keyframes` · `ae_copy_animation` · `ae_set_expression` · `ae_audio_react` · `ae_apply_preset` |
 | **Easing** | tham số `curve` trên các tool keyframe: `easeOutExpo`, `easeInOutCubic`, `easeOutBack`… hoặc `cubic-bezier` [x1,y1,x2,y2] |
 | **Sửa** | `ae_set_property` · `ae_modify_layer` · `ae_layer_action` · `ae_add_effect` · `ae_shape_modifiers` (Trim Paths, Repeater, bo góc) · `ae_gradient` · `ae_find_fonts` |
-| **Học & dùng lại** | `ae_learn_animation` (học animation bạn tự làm) · `ae_list_media` + `ae_save_reference_study` (học cả thư mục video ref) · `ae_reference_frames` + `ae_compare_reference` (học từ video ref) · `ae_library_save` / `ae_library_list` / `ae_library_apply` (thư viện công thức) · `ae_motion_notes` (ghi chú style của bạn) |
+| **Học & dùng lại** | `ae_learn_animation` · `ae_reference_scan` + `ae_reference_frames` + `ae_save_reference_study` + `ae_list_media` (học video ref) · `ae_style_profile` · `ae_snapshot_animation` + `ae_learn_from_edits` (học từ cách bạn sửa) · + `ae_compare_reference` (học từ video ref) · `ae_library_save` / `ae_library_list` / `ae_library_apply` (thư viện công thức) · `ae_motion_notes` (ghi chú style của bạn) |
 | **Hàng loạt** | `ae_reframe_comp` (9:16, 1:1, 4:5…) · `ae_data_versions` (nhiều phiên bản từ CSV) · `ae_batch` · `ae_try_change` |
 | **Kiểm tra & xuất** | `ae_self_test` · `ae_preview_frame` · `ae_find_expression_errors` · `ae_undo` · `ae_render` (MP4/MOV/PNG/GIF, chạy nền) · `ae_render_status` · `ae_save_project` |
 | **Tuỳ ý** | `ae_run_jsx` (tắt được) |
@@ -65,7 +65,16 @@ claude mcp add after-effects -- node "$(pwd)/server/index.js"
 
 **Dạy Claude cách bạn animate:** tự animate trong AE, chọn các layer đó rồi bấm **✦ Học animation này** trên thanh "Đang chọn" (hoặc nhắn "học cách mình animate cái này"). Claude đo keyframe thật (thời lượng, easing dạng cubic-bezier, độ lệch giữa các layer), lưu thành công thức và ghi tóm tắt vào ghi chú motion — dùng lại được ở mọi project.
 
-**Học cả thư mục video ref:** nhắn trong panel "học các video trong <đường dẫn thư mục>". Claude liệt kê video, xem từng video, lưu bài phân tích vào `references/` và ghi điểm chính vào ghi chú motion.
+**Học cả thư mục video ref:** nhắn trong panel "học các video trong <đường dẫn thư mục>". Với mỗi video Claude:
+1. quét bằng số liệu (`ae_reference_scan`): điểm cắt cảnh, từng đoạn chuyển động với thời lượng và nhóm easing đo được;
+2. xem contact sheet (một ảnh lưới nhiều frame) quanh từng chuyển động;
+3. lưu bài học có cấu trúc vào `references/`.
+
+Sau mỗi video, **hồ sơ style** trong ghi chú motion được tính lại từ tất cả video (trung vị thời lượng, tỉ lệ easing, thấy ở bao nhiêu video), nên ghi chú luôn gọn. Học tiếp chỉ học video mới. Học xong một đợt, Claude đưa hồ sơ để bạn xác nhận/sửa, và đề nghị dựng lại vài chuyển động tiêu biểu thành công thức.
+
+**Học từ cách bạn sửa:** panel tự ghi lại animation Claude làm; nếu sau đó bạn chỉnh (kéo dài, đổi easing, giảm quãng di chuyển…), lần nhắn tiếp theo Claude tự nhận ra và ghi vào mục "Bạn hay chỉnh".
+
+Ghi chú motion gồm các mục: **Quy tắc của tôi** (bạn viết, ưu tiên cao nhất — Claude không tự sửa), **Hồ sơ style** (tự động), **Bạn hay chỉnh**, **Đã học từ animation của tôi**.
 
 Học từ video ref: kéo video vào ô chat (hoặc gõ đường dẫn) → "phân tích và làm lại cái này" → Claude tách frame, dựng lại, so sánh với ref, rồi đề nghị lưu thành công thức.
 

@@ -155,7 +155,7 @@ await test("ae_motion_notes: tạo file mẫu, append, đọc lại", async ({ c
   assert.match(r.notes, /Ghi chú motion của tôi/);
   await call("ae_motion_notes", { action: "append", text: "- Logo luôn vào trong 0.5s, easeOutExpo." });
   r = await call("ae_motion_notes", { action: "read" });
-  assert.match(r.notes, /- Logo luôn vào trong 0\.5s, easeOutExpo\.\n$/);
+  assert.match(r.notes, /## Quy tắc của tôi\n\n- Logo luôn vào trong 0\.5s, easeOutExpo\.\n$/);
   const { notesForPrompt } = await import("../server/userdata.js");
   assert.match(notesForPrompt(), /easeOutExpo/);
 });
@@ -196,23 +196,70 @@ await test("ae_learn_animation: báo rõ khi chưa chọn layer hoặc layer ch�
   assert.ok(!listRecipes().some((x) => x.name.startsWith("Học từ layer 1") && x.layers === 1 && x.name.includes("Tĩnh")));
 });
 
-await test("ae_list_media + ae_save_reference_study: học cả thư mục video ref (tên có dấu cách như thư mục Clipo)", async ({ call }) => {
+await test("học thư mục video ref: bài học có cấu trúc → hồ sơ style tự tổng hợp; bỏ qua video đã học", async ({ call }) => {
   const boards = path.join(dataDir, "Clipo 2.0 Beta", "Boards");
   fs.mkdirSync(path.join(boards, "Board 1"), { recursive: true });
   for (const f of ["Board 1/intro.mp4", "Board 1/logo.MOV", "Board 1/thumb.jpg", "outro.webm", ".hidden.mp4", "notes.txt"]) fs.writeFileSync(path.join(boards, f), "x");
   let r = await call("ae_list_media", { folder: boards });
-  eq(r.files.map((f) => f.name), ["intro.mp4", "logo.MOV", "outro.webm"]);
-  r = await call("ae_list_media", { folder: boards, types: ["video", "image"], recursive: false });
-  eq(r.files.map((f) => f.name), ["outro.webm"]);
+  eq(r.files.map((f) => [f.name, f.studied]), [["intro.mp4", false], ["logo.MOV", false], ["outro.webm", false]]);
   await assert.rejects(call("ae_list_media", { folder: path.join(boards, "không có") }), /Không có thư mục/);
 
-  const s1 = await call("ae_save_reference_study", { video: path.join(boards, "Board 1/intro.mp4"), title: "Intro chữ to", analysis: "## Nhịp\nChữ vào 0.4s", keyPoints: ["Tiêu đề vào trong 0.4s, easeOutExpo, lệch 2 frame mỗi từ.", "Chuyển cảnh bằng mask wipe ngang 0.3s."], tags: ["title"] });
-  assert.match(fs.readFileSync(s1.saved, "utf8"), /^# Intro chữ to\n\n- Video: .*intro\.mp4\n- Ngày học: \d{4}-\d{2}-\d{2}\n- Tag: title\n\n## Nhịp/);
-  const s2 = await call("ae_save_reference_study", { video: "~/x.mp4", title: "Intro chữ to", analysis: "khác" });
-  assert.match(s2.saved, /intro-chu-to-2\.md$/);
+  // người dùng đã tự viết quy tắc → hồ sơ tự động không được đụng vào
+  await call("ae_motion_notes", { action: "append", text: "Không bao giờ dùng overshoot cho logo." });
+  const study = (video, title, durations, easing, extra = {}) => call("ae_save_reference_study", {
+    video, title, summary: "s",
+    segments: durations.map((d) => ({ category: "title", property: "position", duration: d, easing, stagger: 0.05, distance: 80, measured: true })),
+    transitions: ["mask wipe ngang"], fonts: ["Montserrat-Bold"], palette: ["#ff5a1f"], cutsPer10s: 3, ...extra,
+  });
+  await study(path.join(boards, "Board 1/intro.mp4"), "Intro", [0.4, 0.5], "easeOutExpo");
+  await study(path.join(boards, "Board 1/logo.MOV"), "Logo reveal", [0.6], [0.16, 1, 0.3, 1], { segments: [{ category: "logo", property: "scale", duration: 0.7, easing: "easeOutBack", overshoot: true }, { category: "title", duration: 0.45, easing: "easeOutQuint" }] });
+  const s3 = await study(path.join(boards, "outro.webm"), "Outro", [0.5], "easeOutExpo", { transitions: ["cắt thẳng"] });
+  eq(s3.profile.videos, 3);
+
   const notes = (await call("ae_motion_notes", {})).notes;
-  assert.match(notes, /## Học từ video ref\n- \[Intro chữ to\] Tiêu đề vào trong 0\.4s, easeOutExpo, lệch 2 frame mỗi từ\.\n- \[Intro chữ to\] Chuyển cảnh bằng mask wipe ngang 0\.3s\.\n$/);
-  assert.equal(notes.split("## Học từ video ref").length, 2, "chỉ một tiêu đề mục");
+  assert.match(notes, /## Quy tắc của tôi\n\n(- .*\n)*- Không bao giờ dùng overshoot cho logo\./);
+  const prof = notes.split("## Hồ sơ style")[1];
+  assert.match(prof, /Tổng hợp từ 3 video ref/);
+  assert.match(prof, /\*\*Tiêu đề \/ chữ lớn\*\* \(3 video\): thời lượng ~0\.48s \(0\.44–0\.5\); easing easeOutExpo 75%, easeOutQuint 25%; lệch 0\.05s; di chuyển ~80px; thường animate position\./);
+  assert.match(prof, /\*\*Logo\*\* \(1 video, ít dữ liệu\): thời lượng ~0\.7s; easing easeOutBack 100%; overshoot 1\/1/);
+  assert.match(prof, /Chuyển cảnh hay dùng:\*\* mask wipe ngang \(2\/3\), cắt thẳng \(1\/3\)/);
+
+  // học lại cùng video → thay bài cũ, không nhân đôi thống kê
+  const again = await study(path.join(boards, "outro.webm"), "Outro (lại)", [0.5], "easeOutExpo");
+  eq([again.replacedEarlierStudy, again.profile.videos], [true, 3]);
+  // học tiếp: chỉ còn video chưa học
+  r = await call("ae_list_media", { folder: boards, onlyNew: true });
+  eq([r.count, r.alreadyStudied], [0, 3]);
+  fs.utimesSync(path.join(boards, "outro.webm"), new Date(), new Date(Date.now() + 60000)); // file đổi sau khi học → học lại
+  r = await call("ae_list_media", { folder: boards, onlyNew: true });
+  eq(r.files.map((f) => f.name), ["outro.webm"]);
+
+  // xem hồ sơ theo loại việc + ghi điều người dùng xác nhận
+  const cat = await call("ae_style_profile", { category: "logo" });
+  eq([cat.summary.label, cat.examples.length, cat.examples[0].video], ["Logo", 1, "Logo reveal"]);
+  await call("ae_style_profile", { action: "confirm", text: "Tiêu đề vào 0.45s, easeOutExpo" });
+  assert.match((await call("ae_motion_notes", {})).notes, /- Tiêu đề vào 0\.45s, easeOutExpo \(đã xác nhận \d{4}-\d{2}-\d{2}\)/);
+});
+
+await test("học từ các lần người dùng sửa animation của Claude: thời lượng, easing, biên độ", async ({ addLayer, call }) => {
+  addLayer("Title", { text: "Hi" });
+  await call("ae_set_keyframes", { layer: "Title", propertyPath: ["Position"], keyframes: [{ time: 0, value: [960, 640, 0] }, { time: 0.5, value: [960, 540, 0] }], curve: "easeOutExpo" });
+  const snap = await call("ae_snapshot_animation", { layers: ["Title"] });
+  eq([snap.layers, snap.props], [1, 1]);
+  let r = await call("ae_learn_from_edits", { quiet: true });
+  eq(r.changes, []); // chưa sửa gì
+  // người dùng kéo dài ×1.4, đổi easing và giảm quãng đường
+  await call("ae_edit_keyframes", { layer: "Title", propertyPath: ["Position"], action: "scale", factor: 1.4 });
+  await call("ae_edit_keyframes", { layer: "Title", propertyPath: ["Position"], action: "setValue", keyIndices: [1], value: [960, 600, 0] });
+  await call("ae_edit_keyframes", { layer: "Title", propertyPath: ["Position"], action: "ease", curve: "easeInOutCubic" });
+  r = await call("ae_learn_from_edits", {});
+  eq(r.changes, ["Title › Position: thời lượng ×1.4", "Title › Position: easing easeOutExpo → easeInOutCubic", "Title › Position: biên độ ×0.6"]);
+  const notes = (await call("ae_motion_notes", {})).notes;
+  assert.match(notes, /## Bạn hay chỉnh \(học từ các lần sửa\)\n\n- Position: bạn kéo dài thời lượng Claude làm ×1\.4 → khi làm Position, nhân thời lượng định dùng với 1\.4\./);
+  assert.match(notes, /- Position: bạn đổi easing sang easeInOutCubic → ưu tiên easeInOutCubic\./);
+  // không đếm lại lần sửa đã học
+  r = await call("ae_learn_from_edits", { quiet: true });
+  eq(r.changes, []);
 });
 
 // ---- Khung hình, dữ liệu ----

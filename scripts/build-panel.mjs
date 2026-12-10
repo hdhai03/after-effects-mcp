@@ -13,7 +13,7 @@ await build({
   platform: "browser", // dùng bản browser của @anthropic-ai/sdk (fetch)
   target: ["chrome88"], // CEP 11 (AE 2022)
   // Module Node lấy từ require() của CEP lúc chạy (--enable-nodejs --mixed-context)
-  external: ["fs", "os", "path", "child_process", "http", "https", "crypto", "url", "util", "events", "stream"],
+  external: ["fs", "os", "path", "child_process", "http", "https", "crypto", "url", "util", "events", "stream", "zlib", "assert", "buffer"],
   loader: { ".jsx": "text" },
   legalComments: "none",
   logLevel: "warning",

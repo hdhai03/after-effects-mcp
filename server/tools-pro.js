@@ -7,7 +7,9 @@ import path from "path";
 import { execFile, spawn } from "child_process";
 import { resolveCurve, bezierExpressionFn, EASING_NAMES } from "./easing.js";
 import { readNotes, writeNotes, notesPath, recipeDir, listRecipes, readRecipe, libraryDir, referencesDir, recipeSlug } from "./userdata.js";
-import { analyzeRecipe } from "./learn.js";
+import { analyzeRecipe, segmentCurve } from "./learn.js";
+import { analyzeFrames } from "./vision.js";
+import { CATEGORIES, SECTION, readStudies, studiedIndex, rebuildProfile, buildProfile, renderProfile, getSection, setSection, appendToSection, rulesTitle, readEditsLog, renderEdits, editsLogPath } from "./profile.js";
 
 const L = (v) => JSON.stringify(v);
 const text = (v) => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -109,6 +111,58 @@ export async function convertToGif(input, output, fps = 15, width = 640) {
   if (!ff) throw new Error("Xuất GIF cần ffmpeg (macOS: brew install ffmpeg). File MP4 vẫn ở: " + input);
   await run(ff, ["-y", "-i", input, "-vf", `fps=${fps},scale=${width}:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse`, output]);
   return output;
+}
+
+/** JSX đọc keyframe của các layer (để so bản Claude làm với bản người dùng đã sửa). */
+export function snapshotJsx(comp, layers) {
+  return `
+  var c = findComp(${L(comp)}), refs = ${L(layers)}, out = [];
+  for (var i = 0; i < refs.length; i++) {
+    var l = findLayer(c, refs[i]), props = [];
+    __walkProps(l, function (p) {
+      if (p.numKeys < 2) return;
+      var v0 = p.keyValue(1);
+      if (!(typeof v0 === "number" || v0 instanceof Array)) return;
+      var keys = [];
+      for (var k = 1; k <= p.numKeys; k++) {
+        var d = __keyData(p, k), ie = [], oe = [];
+        for (var q = 0; q < d.inEase.length; q++) ie.push([d.inEase[q].speed, d.inEase[q].influence]);
+        for (var q2 = 0; q2 < d.outEase.length; q2++) oe.push([d.outEase[q2].speed, d.outEase[q2].influence]);
+        keys.push({ t: d.time, v: d.value, it: __interpName(d.inType), ot: __interpName(d.outType), ie: ie, oe: oe });
+      }
+      props.push({ path: propPathOf(p), name: p.name, keys: keys });
+    });
+    out.push({ index: l.index, name: l.name, props: props });
+  }
+  return { project: app.project.file ? app.project.file.fsName : null, comp: c.name, layers: out };
+`;
+}
+
+const PROP_LABEL = { "ADBE Position": "Position", "ADBE Scale": "Scale", "ADBE Opacity": "Opacity", "ADBE Rotate Z": "Rotation" };
+/** So hai ảnh chụp keyframe: thời lượng (×), easing (đổi tên), biên độ (×). */
+export function compareSnapshots(before, after) {
+  const out = [];
+  for (const lb of before.layers) {
+    const la = after.layers.find((l) => l.index === lb.index) || after.layers.find((l) => l.name === lb.name);
+    if (!la) continue;
+    for (const pb of lb.props) {
+      const pa = la.props.find((p) => p.path.join("|") === pb.path.join("|"));
+      if (!pa || pa.keys.length < 2) continue;
+      const prop = PROP_LABEL[pb.path[pb.path.length - 1]] || pb.name;
+      const span = (p) => p.keys[p.keys.length - 1].t - p.keys[0].t;
+      const f = span(pa) / (span(pb) || 1);
+      if (Math.abs(f - 1) >= 0.08) out.push({ kind: "timing", property: prop, factor: Math.round(f * 100) / 100, text: `${la.name} › ${prop}: thời lượng ×${Math.round(f * 100) / 100}` });
+      const spatial = pb.path[pb.path.length - 1] === "ADBE Position";
+      const seg = (p) => segmentCurve(p.keys[0], p.keys[1], spatial);
+      const cb = seg(pb), ca = seg(pa);
+      if (cb && ca && cb.type === "curve" && ca.type === "curve" && cb.name !== ca.name && ca.name) out.push({ kind: "easing", property: prop, from: cb.name, to: ca.name, text: `${la.name} › ${prop}: easing ${cb.name || "?"} → ${ca.name}` });
+      if (cb && ca && cb.delta && ca.delta) {
+        const g = Math.abs(ca.delta / cb.delta);
+        if (Math.abs(g - 1) >= 0.1) out.push({ kind: "distance", property: prop, factor: Math.round(g * 100) / 100, text: `${la.name} › ${prop}: biên độ ×${Math.round(g * 100) / 100}` });
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -271,26 +325,10 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
       )
   );
 
-  // ---------- 2. Video ref → frame, so sánh ----------
-  def(
-    "ae_reference_frames",
-    "Phân tích video/ảnh động tham khảo: import vào project, tạo comp 'REF <tên>' và trả về các frame dạng ảnh để Claude xem nhịp, bố cục, easing. Mặc định 12 frame trải đều; dùng start/end + count để xem dày quanh một đoạn chuyển động, hoặc times. Comp REF được giữ lại để so sánh bằng ae_compare_reference; khi chỉ học (không dựng lại) đặt keepInProject=false để dọn comp và footage tạm.",
-    {
-      path: z.string().describe("đường dẫn file video, cho phép ~"),
-      count: z.number().int().min(2).max(24).default(12),
-      start: z.number().min(0).optional(),
-      end: z.number().min(0).optional(),
-      times: z.array(z.number().min(0)).min(1).max(24).optional(),
-      maxSize: z.number().int().min(160).max(1280).default(480),
-      keepInProject: z.boolean().default(true).describe("false: xoá comp REF và footage vừa import sau khi lấy frame"),
-    },
-    async (a) => {
-      const file = expandHome(a.path);
-      if (!dryRun && !fs.existsSync(file)) throw new Error(`Không tìm thấy file: ${file}`);
-      const tag = `ref-${Date.now()}-${counter++}`;
-      const r = await runJsx(
-        `
-  var f = new File(${L(file)}), item = null, newItem = false, newComp = false;
+  // ---------- 2. Video ref: quét bằng số liệu, xem bằng contact sheet ----------
+  /** Import (hoặc dùng lại) footage + tạo comp tạm cho video; trả về JSX mở đầu dùng chung. */
+  const refSetupJsx = (file) => `
+  var f = new File(${L(file)}), item = null, newItem = false;
   for (var i = 1; i <= app.project.numItems; i++) {
     var it = app.project.item(i);
     try { if (it instanceof FootageItem && it.file && it.file.fsName === f.fsName) { item = it; break; } } catch (e) {}
@@ -300,9 +338,34 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
     catch (e) { throw new Error("After Effects không mở được file này (định dạng không hỗ trợ?): " + f.name); }
   }
   if (!item.hasVideo) throw new Error("File không có hình.");
-  var name = "REF " + item.name, c = null;
+  var fps = item.frameRate || 30, dur = item.duration || 5;`;
+  const cleanupJsx = (ids) => `
+  var ids = ${L(ids)};
+  for (var i = app.project.numItems; i >= 1; i--) { var it = app.project.item(i); for (var k = 0; k < ids.length; k++) if (it.id === ids[k]) { it.remove(); break; } }
+  return true;`;
+
+  def(
+    "ae_reference_frames",
+    "Xem video ref: mặc định trả về MỘT ảnh contact sheet (lưới frame kèm nhãn thời gian, ghép ngay trong AE — rẻ hơn nhiều ảnh rời) để so sánh các frame cạnh nhau. Mặc định 12 frame trải đều; dùng start/end + count để xem dày quanh một chuyển động (lấy start/end từ ae_reference_scan), hoặc times. layout 'frames' trả ảnh rời cỡ lớn. keepInProject=false (khi chỉ học) dọn footage/comp tạm; true giữ comp 'REF <tên>' để so sánh bằng ae_compare_reference.",
+    {
+      path: z.string().describe("đường dẫn file video, cho phép ~"),
+      count: z.number().int().min(2).max(24).default(12),
+      start: z.number().min(0).optional(),
+      end: z.number().min(0).optional(),
+      times: z.array(z.number().min(0)).min(1).max(24).optional(),
+      layout: z.enum(["sheet", "frames"]).default("sheet"),
+      maxSize: z.number().int().min(160).max(1568).optional().describe("sheet: chiều rộng ảnh (mặc định 1568); frames: cạnh dài mỗi ảnh (mặc định 480)"),
+      keepInProject: z.boolean().default(true),
+    },
+    async (a) => {
+      const file = expandHome(a.path);
+      if (!dryRun && !fs.existsSync(file)) throw new Error(`Không tìm thấy file: ${file}`);
+      const tag = `ref-${Date.now()}-${counter++}`;
+      const sheet = a.layout === "sheet";
+      const r = await runJsx(
+        `${refSetupJsx(file)}
+  var name = "REF " + item.name, c = null, newComp = false;
   for (var j = 1; j <= app.project.numItems; j++) { var x = app.project.item(j); if (x instanceof CompItem && x.name === name) { c = x; break; } }
-  var fps = item.frameRate || 30, dur = item.duration || 5;
   if (!c) { c = app.project.items.addComp(name, item.width, item.height, item.pixelAspect || 1, dur, fps); c.layers.add(item); newComp = true; }
   var times = ${L(a.times || null)};
   if (!times) {
@@ -310,55 +373,137 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
     times = [];
     for (var k = 0; k < n; k++) times.push(s + (e - s) * k / (n - 1));
   }
-  var out = [];
-  for (var q = 0; q < times.length; q++) {
-    var t = Math.max(0, Math.min(times[q], c.duration - c.frameDuration));
-    var ff = new File(${L(WORK)} + "/${tag}-" + q + ".png");
-    c.saveFrameToPng(t, ff);
-    out.push({ time: Math.round(t * 1000) / 1000, frame: Math.round(t * fps), file: ff.fsName });
+  for (var q = 0; q < times.length; q++) times[q] = Math.max(0, Math.min(times[q], c.duration - c.frameDuration));
+  var out = [], ids = [];
+  if (newComp && !${L(a.keepInProject)}) ids.push(c.id);
+  if (newItem && !${L(a.keepInProject)}) ids.push(item.id);
+  ${sheet ? `
+  // Contact sheet: lưới các bản footage, mỗi ô dời thời gian để hiện đúng frame cần xem, có nhãn thời gian
+  var W = ${a.maxSize ?? 1568}, n2 = times.length, portrait = item.height > item.width;
+  var cols = Math.min(n2, portrait ? 6 : 4), rows = Math.ceil(n2 / cols), gap = 4;
+  var cw = Math.floor((W - gap * (cols + 1)) / cols), ch = Math.round(cw * item.height / item.width), lab = Math.max(14, Math.round(cw / 14));
+  var H = rows * (ch + lab + gap) + gap;
+  var sh = app.project.items.addComp("__claude_sheet__", W, H % 2 ? H + 1 : H, 1, 1, fps);
+  sh.bgColor = [0.08, 0.08, 0.08];
+  for (var m = 0; m < n2; m++) {
+    var col = m % cols, row = Math.floor(m / cols), L1 = sh.layers.add(item);
+    L1.startTime = -times[m];
+    var sc = cw / item.width * 100;
+    L1.property("ADBE Transform Group").property("ADBE Scale").setValue([sc, sc]);
+    L1.property("ADBE Transform Group").property("ADBE Position").setValue([gap + col * (cw + gap) + cw / 2, gap + row * (ch + lab + gap) + lab + ch / 2]);
+    var tl = sh.layers.addText(Math.round(times[m] * 100) / 100 + "s · f" + Math.round(times[m] * fps));
+    var td = tl.property("ADBE Text Properties").property("ADBE Text Document"), dv = td.value;
+    dv.fontSize = lab * 0.8; dv.fillColor = [0.85, 0.85, 0.85]; dv.applyFill = true; dv.justification = ParagraphJustification.LEFT_JUSTIFY; td.setValue(dv);
+    tl.property("ADBE Transform Group").property("ADBE Position").setValue([gap + col * (cw + gap) + 2, gap + row * (ch + lab + gap) + lab * 0.8]);
   }
-  return { comp: c.name, compId: c.id, itemId: item.id, newComp: newComp, newItem: newItem, width: item.width, height: item.height, fps: fps, duration: dur, frames: out };
+  var sf = new File(${L(WORK)} + "/${tag}-sheet.png");
+  sh.saveFrameToPng(0, sf);
+  ids.push(sh.id);
+  out.push({ file: sf.fsName, times: times });` : `
+  for (var q2 = 0; q2 < times.length; q2++) {
+    var ff = new File(${L(WORK)} + "/${tag}-" + q2 + ".png");
+    c.saveFrameToPng(times[q2], ff);
+    out.push({ time: Math.round(times[q2] * 1000) / 1000, frame: Math.round(times[q2] * fps), file: ff.fsName });
+  }`}
+  return { comp: c.name, cleanup: ids, width: item.width, height: item.height, fps: fps, duration: dur, frames: out };
 `,
         { undoName: "Claude: video ref" }
       );
       if (r && r.dryRun) return text(r);
-      const content = [{ type: "text", text: JSON.stringify({ file: path.basename(file), comp: a.keepInProject ? r.comp : undefined, size: [r.width, r.height], fps: r.fps, duration: r.duration }) }];
-      for (const fr of r.frames) {
-        content.push({ type: "text", text: `REF ${fr.time}s (frame ${fr.frame})` });
-        content.push(await imageBlock(fr.file, a.maxSize));
-      }
-      // Dọn sau khi frame đã ghi xong (saveFrameToPng bất đồng bộ): chỉ xoá những gì lần gọi này tạo ra
-      if (!a.keepInProject && (r.newComp || r.newItem)) {
-        await runJsx(
-          `
-  for (var i = app.project.numItems; i >= 1; i--) {
-    var it = app.project.item(i);
-    if ((${L(r.newComp)} && it.id === ${L(r.compId)}) || (${L(r.newItem)} && it.id === ${L(r.itemId)})) it.remove();
-  }
-  return true;
-`,
-          { undoName: null }
-        );
+      const head = { file: path.basename(file), comp: a.keepInProject ? r.comp : undefined, size: [r.width, r.height], fps: r.fps, duration: r.duration };
+      const content = [];
+      try {
+        if (sheet) {
+          const t = r.frames[0].times.map((x) => Math.round(x * 100) / 100);
+          content.push({ type: "text", text: JSON.stringify({ ...head, sheet: `${t.length} frame, đọc trái→phải, trên→dưới`, times: t }) });
+          content.push(await imageBlock(r.frames[0].file, 4096));
+        } else {
+          content.push({ type: "text", text: JSON.stringify(head) });
+          for (const fr of r.frames) {
+            content.push({ type: "text", text: `REF ${fr.time}s (frame ${fr.frame})` });
+            content.push(await imageBlock(fr.file, a.maxSize ?? 480));
+          }
+        }
+      } finally {
+        // dọn sau khi file ảnh đã ghi xong (saveFrameToPng bất đồng bộ); chỉ xoá những gì lần gọi này tạo
+        if (r.cleanup.length) await runJsx(cleanupJsx(r.cleanup), { undoName: null });
       }
       return { content };
+    }
+  );
+
+  def(
+    "ae_reference_scan",
+    "BƯỚC 1 khi học một video ref: quét toàn bộ video bằng số liệu (không cần xem ảnh) — tìm điểm cắt cảnh, các đoạn có chuyển động, và với mỗi đoạn: thời lượng, nhóm easing (ease-out / ease-in / in-out / linear, đáng tin), cubic-bezier ước lượng (gần đúng). Sau đó dùng ae_reference_frames với start/end quanh từng đoạn để xem chi tiết. Đo tốc độ chung của cả khung hình: chính xác khi mỗi lúc có một chuyển động chính.",
+    {
+      path: z.string(),
+      sampleFps: z.number().min(4).max(60).optional().describe("số frame lấy mẫu mỗi giây; mặc định = fps video, tối đa 30, tự giảm cho video dài"),
+      maxFrames: z.number().int().min(20).max(400).default(240),
+    },
+    async (a) => {
+      const file = expandHome(a.path);
+      if (!dryRun && !fs.existsSync(file)) throw new Error(`Không tìm thấy file: ${file}`);
+      const tag = `scan-${Date.now()}-${counter++}`;
+      const r = await runJsx(
+        `${refSetupJsx(file)}
+  // comp nhỏ (rộng 192px) để lấy mẫu nhanh
+  var sw = 192, shh = Math.max(2, Math.round(sw * item.height / item.width / 2) * 2);
+  var c = app.project.items.addComp("__claude_scan__", sw, shh, 1, dur, fps), ly = c.layers.add(item);
+  var sc = sw / item.width * 100;
+  ly.property("ADBE Transform Group").property("ADBE Scale").setValue([sc, sc]);
+  ly.property("ADBE Transform Group").property("ADBE Position").setValue([sw / 2, shh / 2]);
+  var rate = ${a.sampleFps ?? "Math.min(fps, 30)"};
+  if (dur * rate > ${a.maxFrames}) rate = ${a.maxFrames} / dur;
+  var dt = 1 / rate, n = Math.floor((dur - c.frameDuration) / dt) + 1, files = [];
+  for (var k = 0; k < n; k++) { var ff = new File(${L(WORK)} + "/${tag}-" + k + ".png"); c.saveFrameToPng(k * dt, ff); files.push(ff.fsName); }
+  // Scene Edit Detection có sẵn của AE (22.3+): điểm cắt thành marker
+  var aeCuts = null;
+  try {
+    ly.doSceneEditDetection(SceneEditDetectionMode.MARKERS);
+    var mk = ly.property("ADBE Marker"); aeCuts = [];
+    for (var m = 1; m <= mk.numKeys; m++) aeCuts.push(Math.round(mk.keyTime(m) * 1000) / 1000);
+  } catch (e) {}
+  var ids = [c.id]; if (newItem) ids.push(item.id);
+  return { fps: fps, duration: dur, width: item.width, height: item.height, dt: dt, files: files, aeCuts: aeCuts, cleanup: ids };
+`,
+        { undoName: null }
+      );
+      if (r && r.dryRun) return text(r);
+      try {
+        for (const f of r.files) if (!(await waitForFile(f, 50))) throw new Error("AE không xuất được frame để quét.");
+        const res = await analyzeFrames(r.files, r.dt, { step: 1 });
+        const cuts = r.aeCuts && r.aeCuts.length ? r.aeCuts : res.cuts;
+        const per10 = r.duration > 0 ? Math.round((cuts.length / r.duration) * 10 * 100) / 100 : 0;
+        return text({
+          file: path.basename(file), duration: r.duration, fps: r.fps, size: [r.width, r.height],
+          sampledEvery: Math.round(r.dt * 1000) / 1000, cuts, cutSource: r.aeCuts && r.aeCuts.length ? "AE Scene Edit Detection" : "độ chênh điểm ảnh", cutsPer10s: per10,
+          motion: res.segments,
+          next: "Xem chi tiết từng đoạn: ae_reference_frames với start/end của đoạn (count 6–8). Lưu kết quả bằng ae_save_reference_study (kèm cutsPer10s).",
+        });
+      } finally {
+        for (const f of r.files) { try { fs.unlinkSync(f); } catch {} }
+        await runJsx(cleanupJsx(r.cleanup), { undoName: null });
+      }
     }
   );
 
   const MEDIA = { video: /\.(mp4|mov|m4v|avi|mkv|webm|gif|mxf)$/i, image: /\.(png|jpe?g|webp|tiff?|psd|heic)$/i };
   def(
     "ae_list_media",
-    "Liệt kê video (và tuỳ chọn ảnh) trong một thư mục trên máy người dùng, kể cả thư mục con: đường dẫn, dung lượng, ngày sửa. Dùng trước khi học hàng loạt video ref bằng ae_reference_frames. Chỉ đọc.",
+    "Liệt kê video (và tuỳ chọn ảnh) trong một thư mục trên máy người dùng, kể cả thư mục con, kèm đánh dấu video nào ĐÃ HỌC (có bài trong references/; file sửa sau khi học thì coi như chưa học). onlyNew=true chỉ trả về video chưa học — dùng khi học tiếp. Chỉ đọc.",
     {
       folder: z.string().describe("đường dẫn thư mục, cho phép ~"),
       types: z.array(z.enum(["video", "image"])).default(["video"]),
       recursive: z.boolean().default(true),
+      onlyNew: z.boolean().default(false),
       limit: z.number().int().min(1).max(500).default(200),
     },
     async (a) => {
       const root = expandHome(a.folder);
       if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`Không có thư mục: ${root}`);
+      const studied = studiedIndex();
       const out = [];
-      let skipped = 0;
+      let skipped = 0, alreadyStudied = 0;
       const walk = (dir, depth) => {
         let names;
         try { names = fs.readdirSync(dir); } catch { return; }
@@ -370,39 +515,66 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
           if (st.isDirectory()) { if (a.recursive && depth < 8) walk(f, depth + 1); continue; }
           const kind = a.types.find((t) => MEDIA[t].test(n));
           if (!kind) continue;
+          const s = studied.get(f);
+          const isStudied = !!s && (s.mtimeMs === undefined || Math.abs(s.mtimeMs - st.mtimeMs) < 1000);
+          if (isStudied) alreadyStudied++;
+          if (a.onlyNew && isStudied) continue;
           if (out.length >= a.limit) { skipped++; continue; }
-          out.push({ path: f, name: n, kind, sizeMB: Math.round((st.size / 1048576) * 10) / 10, modified: st.mtime.toISOString().slice(0, 10) });
+          out.push({ path: f, name: n, kind, sizeMB: Math.round((st.size / 1048576) * 10) / 10, modified: st.mtime.toISOString().slice(0, 10), studied: isStudied ? s.title : false });
         }
       };
       walk(root, 0);
-      return text({ folder: root, count: out.length, notListed: skipped || undefined, files: out });
+      return text({ folder: root, count: out.length, alreadyStudied, notListed: skipped || undefined, files: out });
     }
   );
 
+  const segmentSchema = z.object({
+    category: z.enum(Object.keys(CATEGORIES)).describe(Object.entries(CATEGORIES).map(([k, v]) => `${k}=${v}`).join(", ")),
+    element: z.string().optional().describe("vd 'tiêu đề 2 dòng', 'logo tròn'"),
+    property: z.enum(["position", "scale", "opacity", "rotation", "mask", "blur", "color", "path", "camera", "other"]).optional(),
+    duration: z.number().positive().optional().describe("giây"),
+    easing: z.union([z.string(), z.array(z.number()).length(4)]).optional().describe("tên (easeOutExpo…) hoặc cubic-bezier"),
+    stagger: z.number().min(0).optional().describe("giây lệch giữa các phần tử"),
+    distance: z.number().min(0).optional().describe("px di chuyển (theo khung 1920 ngang)"),
+    overshoot: z.boolean().optional(),
+    measured: z.boolean().optional().describe("true nếu số lấy từ ae_reference_scan, false nếu ước lượng bằng mắt"),
+    notes: z.string().optional(),
+  });
+
   def(
     "ae_save_reference_study",
-    "Lưu bài phân tích một video ref vào ~/Documents/AE Claude/references/<tên>.md (bố cục, nhịp, easing, chuyển cảnh, typography, màu…) và ghi các điểm chính (keyPoints, mỗi điểm một câu ngắn, có số đo) vào ghi chú motion để áp dụng khi làm việc với người dùng. Gọi sau khi đã xem frame bằng ae_reference_frames.",
+    "Lưu bài học một video ref DẠNG CÓ CẤU TRÚC: mỗi chuyển động là một segment (loại, thuộc tính, thời lượng, easing, lệch, quãng đường, overshoot) + chuyển cảnh, font, màu, nhịp cắt. Lưu references/<tên>.json + .md, rồi TỰ TẠO LẠI hồ sơ style trong ghi chú motion (thống kê qua mọi video: trung vị, tỉ lệ easing, thấy ở bao nhiêu video). Ưu tiên số đo từ ae_reference_scan.",
     {
       video: z.string().describe("đường dẫn video đã phân tích"),
-      title: z.string().describe("tên ngắn cho bài phân tích"),
-      analysis: z.string().describe("markdown: phân tích chi tiết"),
-      keyPoints: z.array(z.string()).max(8).default([]).describe("điểm rút ra để thêm vào ghi chú motion"),
+      title: z.string().describe("tên ngắn"),
+      summary: z.string().describe("1–3 câu: video này nói lên style gì"),
+      segments: z.array(segmentSchema).max(30).default([]),
+      transitions: z.array(z.string()).default([]).describe("vd 'cắt thẳng', 'mask wipe ngang', 'zoom blur'"),
+      fonts: z.array(z.string()).default([]),
+      palette: z.array(z.string()).default([]).describe("mã màu #RRGGBB"),
+      cutsPer10s: z.number().min(0).optional(),
+      analysis: z.string().optional().describe("markdown chi tiết thêm (không bắt buộc)"),
       tags: z.array(z.string()).default([]),
     },
     async (a) => {
       const dir = referencesDir();
       fs.mkdirSync(dir, { recursive: true });
-      let slug = recipeSlug(a.title), file = path.join(dir, slug + ".md"), n = 2;
-      while (fs.existsSync(file)) file = path.join(dir, `${slug}-${n++}.md`);
-      const day = new Date().toISOString().slice(0, 10);
-      fs.writeFileSync(file, [`# ${a.title}`, "", `- Video: ${expandHome(a.video)}`, `- Ngày học: ${day}`, a.tags.length ? `- Tag: ${a.tags.join(", ")}` : "", "", a.analysis.trim(), ""].filter((l, i) => l !== "" || i !== 4).join("\n"));
-      if (a.keyPoints.length) {
-        let notes = readNotes();
-        if (!notes.includes("## Học từ video ref")) notes = notes.replace(/\s*$/, "\n\n## Học từ video ref\n");
-        notes = notes.replace(/\s*$/, "\n") + a.keyPoints.map((k) => `- [${a.title}] ${k.trim()}`).join("\n") + "\n";
-        writeNotes(notes);
-      }
-      return text({ saved: file, addedToMotionNotes: a.keyPoints.length });
+      const video = expandHome(a.video);
+      // học lại cùng một video thì ghi đè bài cũ, không tạo bản trùng
+      const old = readStudies().find((s) => s.video === video);
+      let slug = old ? path.basename(old.file, ".json") : recipeSlug(a.title);
+      if (!old) { let n = 2; const base = slug; while (fs.existsSync(path.join(dir, slug + ".json"))) slug = `${base}-${n++}`; }
+      let st = null;
+      try { st = fs.statSync(video); } catch {}
+      const study = {
+        title: a.title, video, videoSize: st ? st.size : undefined, videoMtimeMs: st ? st.mtimeMs : undefined, studiedAt: new Date().toISOString(),
+        summary: a.summary, segments: a.segments, transitions: a.transitions, fonts: a.fonts, palette: a.palette, cutsPer10s: a.cutsPer10s, tags: a.tags,
+      };
+      fs.writeFileSync(path.join(dir, slug + ".json"), JSON.stringify(study, null, 2));
+      const segLines = a.segments.map((s) => `- **${CATEGORIES[s.category]}**${s.element ? ` (${s.element})` : ""}: ${[s.property, s.duration && `${s.duration}s`, s.easing && (Array.isArray(s.easing) ? `cubic-bezier(${s.easing.join(",")})` : s.easing), s.stagger && `lệch ${s.stagger}s`, s.distance && `${s.distance}px`, s.overshoot && "overshoot", s.measured ? "đo bằng số liệu" : "ước lượng"].filter(Boolean).join(", ")}${s.notes ? ` — ${s.notes}` : ""}`);
+      fs.writeFileSync(path.join(dir, slug + ".md"), [`# ${a.title}`, "", `- Video: ${video}`, `- Ngày học: ${study.studiedAt.slice(0, 10)}`, "", a.summary, "", "## Chuyển động", ...segLines, "", a.transitions.length ? `Chuyển cảnh: ${a.transitions.join(", ")}` : "", a.analysis ? `\n${a.analysis.trim()}` : "", ""].join("\n"));
+      const profile = rebuildProfile();
+      return text({ saved: path.join(dir, slug + ".json"), replacedEarlierStudy: !!old, profile: { videos: profile.videos, categories: profile.categories.map((c) => `${c.label}: ${c.segments} đoạn / ${c.videos} video`) } });
     }
   );
 
@@ -512,6 +684,7 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
       const recipe = {
         name: a.name, description: a.description, tags: a.tags, savedAt: new Date().toISOString(),
         source: { comp: data.comp, size: [data.width, data.height], fps: data.fps }, duration: data.duration, layers: data.layers,
+        reference: a.reference ? { ...a.reference, video: expandHome(a.reference.video) } : undefined,
       };
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, "recipe.json"), JSON.stringify(recipe, null, 2));
@@ -530,6 +703,7 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
       description: z.string().default(""),
       tags: z.array(z.string()).default([]),
       notes: z.string().optional().describe("markdown: phân tích ref, cách dùng"),
+      reference: z.object({ video: z.string(), start: z.number().optional(), end: z.number().optional() }).optional().describe("video ref mà công thức này dựng lại (sau khi so khớp bằng ae_compare_reference)"),
       includeEffects: z.boolean().default(true),
       overwrite: z.boolean().default(false),
     },
@@ -596,7 +770,7 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
         const ease = analysis.easings.length ? ` Easing: ${analysis.easings.join(", ")}.` : "";
         const st = analysis.stagger ? ` Lệch ${analysis.stagger}s giữa các layer.` : "";
         noteLine = `- [${day}] Đã học "${name}" (${analysis.total}s).${ease}${st}${a.notes ? " " + a.notes : ""} Dùng lại: ae_library_apply "${name}".`;
-        writeNotes(readNotes().replace(/\s*$/, "\n") + noteLine + "\n");
+        writeNotes(appendToSection(readNotes(), SECTION.learned, noteLine));
       }
       return text({ learned: name, folder: saved.folder, keyframes: saved.keyframes, analysis: analysis.lines, easings: analysis.easings, stagger: analysis.stagger, addedToMotionNotes: noteLine });
     }
@@ -702,14 +876,85 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
   // ---------- 4. Ghi chú motion của người dùng ----------
   def(
     "ae_motion_notes",
-    `Đọc hoặc ghi file ghi chú motion của người dùng (${"~/Documents/AE Claude/motion-notes.md"}): style, quy tắc, sở thích. Đọc (read) trước khi làm animation cho người dùng này. Khi người dùng nói "nhớ là…", "lần sau luôn…" về motion: append một dòng ngắn gọn.`,
+    `Đọc hoặc ghi ghi chú motion của người dùng (~/Documents/AE Claude/motion-notes.md). Gồm các mục: "${SECTION.rules}" (người dùng viết — ưu tiên cao nhất), "Hồ sơ style" (tự động từ video ref), "${SECTION.edits}", "${SECTION.learned}". Khi người dùng nói "nhớ là…", "lần sau luôn…" về motion: append — dòng được thêm vào mục quy tắc. replace thay toàn bộ file (chỉ khi người dùng yêu cầu).`,
     { action: z.enum(["read", "append", "replace"]).default("read"), text: z.string().optional() },
     async (a) => {
       if (a.action === "read") return text({ file: notesPath(), notes: readNotes() });
       if (!a.text) throw new Error("Thiếu text.");
       const cur = readNotes();
-      writeNotes(a.action === "replace" ? a.text : cur.replace(/\s*$/, "\n") + a.text.trim() + "\n");
+      if (a.action === "replace") writeNotes(a.text);
+      else writeNotes(appendToSection(cur, rulesTitle(cur), a.text.trim().startsWith("-") ? a.text.trim() : `- ${a.text.trim()}`));
       return text({ file: notesPath(), saved: true });
+    }
+  );
+
+  def(
+    "ae_style_profile",
+    "Hồ sơ style tổng hợp từ mọi video ref đã học. show: xem hồ sơ (truyền category để xem chi tiết một loại kèm số đo của từng video — gọi trước khi làm loại việc đó, vd lower_third). rebuild: tính lại và ghi vào ghi chú motion. confirm: ghi điều người dùng xác nhận/sửa khi duyệt hồ sơ vào mục quy tắc (ưu tiên hơn hồ sơ tự động).",
+    {
+      action: z.enum(["show", "rebuild", "confirm"]).default("show"),
+      category: z.enum(Object.keys(CATEGORIES)).optional(),
+      text: z.string().optional().describe("confirm: điều người dùng xác nhận hoặc sửa, viết thành quy tắc có số đo"),
+    },
+    async (a) => {
+      if (a.action === "confirm") {
+        if (!a.text) throw new Error("Thiếu text.");
+        const cur = readNotes();
+        writeNotes(appendToSection(cur, rulesTitle(cur), `- ${a.text.trim().replace(/^-\s*/, "")} (đã xác nhận ${new Date().toISOString().slice(0, 10)})`));
+        return text({ saved: true, section: rulesTitle(cur) });
+      }
+      const studies = readStudies();
+      const profile = a.action === "rebuild" ? rebuildProfile() : buildProfile(studies);
+      if (!a.category) return text({ videos: profile.videos, profile: renderProfile(profile), rebuilt: a.action === "rebuild" });
+      const cat = profile.categories.find((c) => c.key === a.category);
+      const examples = studies.flatMap((s) => (s.segments || []).filter((g) => g.category === a.category).map((g) => ({ video: s.title, ...g })));
+      return text({ category: CATEGORIES[a.category], summary: cat || "chưa có dữ liệu cho loại này", examples: examples.slice(0, 20) });
+    }
+  );
+
+  // ---------- Học từ các lần người dùng sửa animation của Claude ----------
+  const editsDir = () => path.join(path.dirname(notesPath()), "edits");
+  def(
+    "ae_snapshot_animation",
+    "Chụp lại keyframe của các layer Claude VỪA animate (gọi sau khi làm xong một animation cho người dùng). Lần sau, ae_learn_from_edits so sánh với bản người dùng đã chỉnh để học thói quen sửa của họ.",
+    { comp: compArg, layers: layerList },
+    async (a) => {
+      const data = await runJsx(snapshotJsx(a.comp, a.layers), READ);
+      if (data && data.dryRun) return text(data);
+      fs.mkdirSync(editsDir(), { recursive: true });
+      const id = `${Date.now()}-${counter++}`;
+      fs.writeFileSync(path.join(editsDir(), id + ".json"), JSON.stringify({ id, takenAt: new Date().toISOString(), ...data }));
+      return text({ snapshot: id, layers: data.layers.length, props: data.layers.reduce((n, l) => n + l.props.length, 0) });
+    }
+  );
+
+  def(
+    "ae_learn_from_edits",
+    "So sánh animation Claude đã làm (ảnh chụp từ ae_snapshot_animation) với bản hiện tại sau khi người dùng tự chỉnh: phát hiện kéo dài/rút ngắn thời lượng, đổi easing, đổi biên độ; ghi vào mục 'Bạn hay chỉnh' của ghi chú motion để lần sau làm đúng ý ngay. Chỉ xét ảnh chụp của project đang mở; ảnh chụp đã học được cập nhật theo bản của người dùng (không đếm trùng).",
+    { quiet: z.boolean().default(false).describe("true: không báo gì nếu không có thay đổi") },
+    async (a) => {
+      const dir = editsDir();
+      const snaps = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"))) : [];
+      if (!snaps.length) return text(a.quiet ? { changes: [] } : { changes: [], note: "Chưa có ảnh chụp nào (ae_snapshot_animation)." });
+      const proj = await runJsx(`return app.project.file ? app.project.file.fsName : null;`, READ);
+      if (proj && proj.dryRun) return text(proj);
+      const mine = snaps.filter((s) => s.project === proj);
+      const found = [];
+      for (const snap of mine) {
+        let now;
+        try { now = await runJsx(snapshotJsx(snap.comp, snap.layers.map((l) => l.index)), READ); } catch { continue; } // comp/layer đã bị xoá
+        const changes = compareSnapshots(snap, now);
+        if (changes.length) {
+          found.push(...changes);
+          fs.writeFileSync(path.join(dir, snap.id + ".json"), JSON.stringify({ ...snap, layers: now.layers, takenAt: new Date().toISOString() }));
+        }
+      }
+      if (found.length) {
+        const log = [...readEditsLog(), ...found.map((c) => ({ ...c, at: new Date().toISOString() }))];
+        fs.writeFileSync(editsLogPath(), JSON.stringify(log, null, 1));
+        writeNotes(setSection(readNotes(), SECTION.edits, renderEdits(log)));
+      }
+      return text({ changes: found.map((c) => c.text), checkedSnapshots: mine.length });
     }
   );
 

@@ -24,7 +24,7 @@ Viết style, quy tắc, sở thích của bạn bằng lời thường. Ví d�
 - Font chính: Montserrat-Bold, màu nhấn #FF5A1F.
 - Chữ hiện theo từng từ, lệch 2 frame, kiểu rise.
 
-## Quy tắc
+## Quy tắc của tôi
 
 `;
 
@@ -42,7 +42,7 @@ export function readNotes() {
 export function notesForPrompt(maxChars = 10000) {
   let t;
   try { t = readNotes(); } catch { return ""; }
-  if (t.trim() === NOTES_TEMPLATE.trim()) return "";
+  if (t.trim() === NOTES_TEMPLATE.trim() || t.trim() === NOTES_TEMPLATE.trim().replace("## Quy tắc của tôi", "## Quy tắc")) return "";
   return t.length > maxChars ? t.slice(0, maxChars) + "\n…(đã cắt bớt)" : t;
 }
 

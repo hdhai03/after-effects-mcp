@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "after-effects-mcp",
   "display_name": "After Effects MCP",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Cho Claude điều khiển Adobe After Effects trên macOS: comp, layer, keyframe với easing chính xác, animate chữ, shape, camera, học từ video ref, thư viện công thức, render.",
   "author": {
     "name": "Hoàng Đức Hải"
@@ -157,7 +157,7 @@
     },
     {
       "name": "ae_reference_frames",
-      "description": "Tách frame video ref để phân tích"
+      "description": "Xem video ref dạng contact sheet"
     },
     {
       "name": "ae_compare_reference",
@@ -217,7 +217,23 @@
     },
     {
       "name": "ae_save_reference_study",
-      "description": "Lưu bài phân tích video ref + điểm chính"
+      "description": "Lưu bài học video ref có cấu trúc, cập nhật hồ sơ style"
+    },
+    {
+      "name": "ae_reference_scan",
+      "description": "Quét video ref bằng số liệu: cắt cảnh, thời lượng, easing"
+    },
+    {
+      "name": "ae_style_profile",
+      "description": "Hồ sơ style tổng hợp từ video ref"
+    },
+    {
+      "name": "ae_snapshot_animation",
+      "description": "Chụp lại animation Claude vừa làm"
+    },
+    {
+      "name": "ae_learn_from_edits",
+      "description": "Học từ những lần bạn sửa animation của Claude"
     },
     {
       "name": "ae_run_jsx",
