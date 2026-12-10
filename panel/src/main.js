@@ -20,9 +20,12 @@ const VERSION = pkg.version;
 const $ = (id) => document.getElementById(id);
 
 // ---------- Cài đặt (localStorage của panel) ----------
-const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "", readOnly: false, allowRunJsx: true };
+const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "", readOnly: false, allowRunJsx: true, figmaToken: "" };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("ae-claude-settings") || "{}") };
-const saveSettings = () => localStorage.setItem("ae-claude-settings", JSON.stringify(settings));
+const saveSettings = () => { localStorage.setItem("ae-claude-settings", JSON.stringify(settings)); applyEnv(); };
+// Tool Figma đọc token từ biến môi trường của tiến trình Node (panel và MCP server dùng chung code)
+function applyEnv() { if (settings.figmaToken) process.env.FIGMA_TOKEN = settings.figmaToken; else delete process.env.FIGMA_TOKEN; }
+applyEnv();
 
 // ---------- Tool + backend ----------
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-claude-panel-"));
@@ -394,7 +397,7 @@ refreshSelection();
 
 // ---------- Cài đặt + chat mới ----------
 const settingsEl = $("settings");
-const FIELDS = ["backend", "apiKey", "model", "effort", "claudePath", "ccModel", "readOnly", "allowRunJsx"];
+const FIELDS = ["backend", "apiKey", "model", "effort", "claudePath", "ccModel", "figmaToken", "readOnly", "allowRunJsx"];
 const isCheck = (el) => el.type === "checkbox";
 
 function syncSettingsForm() {

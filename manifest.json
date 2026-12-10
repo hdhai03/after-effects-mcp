@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "after-effects-mcp",
   "display_name": "After Effects MCP",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Cho Claude điều khiển Adobe After Effects trên macOS: comp, layer, keyframe với easing chính xác, animate chữ, shape, camera, học từ video ref, thư viện công thức, render.",
   "author": {
     "name": "Hoàng Đức Hải"
@@ -18,7 +18,8 @@
       "env": {
         "AE_APP_NAME": "${user_config.ae_app_name}",
         "AE_MCP_READONLY": "${user_config.read_only}",
-        "AE_MCP_ALLOW_RUN_JSX": "${user_config.allow_run_jsx}"
+        "AE_MCP_ALLOW_RUN_JSX": "${user_config.allow_run_jsx}",
+        "FIGMA_TOKEN": "${user_config.figma_token}"
       }
     }
   },
@@ -236,6 +237,10 @@
       "description": "Học từ những lần bạn sửa animation của Claude"
     },
     {
+      "name": "ae_figma_import",
+      "description": "Dựng design từ link Figma thành comp AE"
+    },
+    {
       "name": "ae_run_jsx",
       "description": "Chạy ExtendScript tuỳ ý"
     }
@@ -261,6 +266,14 @@
       "description": "Script tuỳ ý có thể đọc/ghi file trên máy. Tắt nếu bạn chỉ muốn Claude dùng các tool có sẵn.",
       "required": false,
       "default": true
+    },
+    "figma_token": {
+      "type": "string",
+      "title": "Figma token (tuỳ chọn)",
+      "description": "Để Claude lấy design từ link Figma. Tạo ở Figma → Settings → Security → Personal access tokens, quyền File content: Read-only.",
+      "sensitive": true,
+      "required": false,
+      "default": ""
     }
   },
   "compatibility": {

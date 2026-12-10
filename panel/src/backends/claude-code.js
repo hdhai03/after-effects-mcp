@@ -95,6 +95,7 @@ export function createClaudeCodeBackend({ getSystemPrompt, getSettings, getMcp, 
   function runOnce({ content, onEvent, signal, bin, args }) {
     return new Promise((resolve, reject) => {
       const env = { ...process.env, PATH: loginShellPath(), MCP_TOOL_TIMEOUT: "3600000" };
+      delete env.FIGMA_TOKEN; // token Figma chỉ dùng trong tool của panel, không đưa cho tiến trình claude
       const useShell = IS_WIN && /\.cmd$/i.test(bin);
       const child = useShell
         ? spawn(quoteForCmd(bin), args.map(quoteForCmd), { env, cwd: os.homedir(), shell: true, windowsHide: true })

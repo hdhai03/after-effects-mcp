@@ -123,7 +123,8 @@ const FACTORY = {
   "ADBE Vector Group": () => new Group("Group 1", "ADBE Vector Group", [new Group("Contents", "ADBE Vectors Group", [], true)]),
   "ADBE Vector Shape - Group": () => new Group("Path 1", "ADBE Vector Shape - Group", [new Prop("Path", "ADBE Vector Shape", null, PropertyValueType.SHAPE)]),
   "ADBE Vector Shape - Rect": () => new Group("Rectangle Path 1", "ADBE Vector Shape - Rect", [new Prop("Size", "ADBE Vector Rect Size", [100, 100], PropertyValueType.TwoD), new Prop("Roundness", "ADBE Vector Rect Roundness", 0)]),
-  "ADBE Vector Graphic - Fill": () => new Group("Fill 1", "ADBE Vector Graphic - Fill", [new Prop("Color", "ADBE Vector Fill Color", [1, 1, 1], PropertyValueType.COLOR)]),
+  "ADBE Vector Graphic - Fill": () => new Group("Fill 1", "ADBE Vector Graphic - Fill", [new Prop("Color", "ADBE Vector Fill Color", [1, 1, 1], PropertyValueType.COLOR), new Prop("Opacity", "ADBE Vector Fill Opacity", 100)]),
+  "ADBE Vector Shape - Ellipse": () => new Group("Ellipse Path 1", "ADBE Vector Shape - Ellipse", [new Prop("Size", "ADBE Vector Ellipse Size", [100, 100], PropertyValueType.TwoD)]),
   "ADBE Vector Graphic - Stroke": () => new Group("Stroke 1", "ADBE Vector Graphic - Stroke", [new Prop("Color", "ADBE Vector Stroke Color", [1, 1, 1], PropertyValueType.COLOR), new Prop("Stroke Width", "ADBE Vector Stroke Width", 2), new Prop("Line Cap", "ADBE Vector Stroke Line Cap", 1), new Prop("Line Join", "ADBE Vector Stroke Line Join", 1)]),
   "ADBE Vector Filter - Trim": () => new Group("Trim Paths 1", "ADBE Vector Filter - Trim", [new Prop("Start", "ADBE Vector Trim Start", 0), new Prop("End", "ADBE Vector Trim End", 100), new Prop("Offset", "ADBE Vector Trim Offset", 0)]),
   "ADBE Vector Filter - Repeater": () => new Group("Repeater 1", "ADBE Vector Filter - Repeater", [new Prop("Copies", "ADBE Vector Repeater Copies", 3), new Prop("Offset", "ADBE Vector Repeater Offset", 0), new Group("Transform", "ADBE Vector Repeater Transform", [new Prop("Position", "ADBE Vector Repeater Position", [100, 0], PropertyValueType.TwoD_SPATIAL), new Prop("Scale", "ADBE Vector Repeater Scale", [100, 100], PropertyValueType.TwoD), new Prop("Rotation", "ADBE Vector Repeater Rotation", 0), new Prop("Start Opacity", "ADBE Vector Repeater Opacity 1", 100), new Prop("End Opacity", "ADBE Vector Repeater Opacity 2", 100)])]),
@@ -136,7 +137,7 @@ export class Layer extends Group {
     this.comp = comp;
     Object.assign(this, { _in: inPoint, _out: outPoint, startTime: 0, enabled: true, threeDLayer: false, locked: false, selected: false, hasAudio: false, width: 400, height: 200 });
     this._add(new Prop("Marker", "ADBE Marker", null, PropertyValueType.MARKER));
-    if (text !== null) this._add(new Group("Text", "ADBE Text Properties", [new Prop("Source Text", "ADBE Text Document", { text }, PropertyValueType.TEXT_DOCUMENT), new Group("Animators", "ADBE Text Animators", [], true)]));
+    if (text !== null) this._add(new Group("Text", "ADBE Text Properties", [new Prop("Source Text", "ADBE Text Document", { text, resetCharStyle() {} }, PropertyValueType.TEXT_DOCUMENT), new Group("Animators", "ADBE Text Animators", [], true)]));
     this._add(new Group("Masks", "ADBE Mask Parade", [], true));
     this._add(new Group("Effects", "ADBE Effect Parade", [], true));
     this._add(new Group("Transform", "ADBE Transform Group", [
@@ -207,6 +208,15 @@ export function createAe() {
     TrackMatteType: { NO_TRACK_MATTE: 0, ALPHA: 1, ALPHA_INVERTED: 2, LUMA: 3, LUMA_INVERTED: 4 },
     $: { global: {} },
     File: class File { constructor(p) { this.fsName = p; } },
+    ImportOptions: class ImportOptions { constructor(f) { this.file = f; } },
+    ParagraphJustification: { LEFT_JUSTIFY: "L", CENTER_JUSTIFY: "C", RIGHT_JUSTIFY: "R" },
+  };
+  let nextId = 1;
+  ctx.app.project.importFile = (io) => {
+    const it = { id: nextId++, name: io.file.fsName.split("/").pop(), width: 200, height: 100, file: io.file, hasVideo: true, remove() { items.splice(items.indexOf(it), 1); } };
+    Object.setPrototypeOf(it, ctx.FootageItem.prototype);
+    items.push(it);
+    return it;
   };
 
   function makeComp(name, opts = {}) {
@@ -223,13 +233,17 @@ export function createAe() {
       savedFrames: [],
       remove() { items.splice(items.indexOf(this), 1); },
       // Nhân bản: dựng lại bằng hàm _build mà test đăng ký (mô phỏng comp.duplicate())
+      id: 0,
       duplicate() { const d = makeComp(this.name + " 2", { width: this.width, height: this.height }); d._build = this._build; if (this._build) this._build(d); return d; },
     };
     c.layers.addCamera = (n, center) => { const cam = new Camera(c, n, center); c.layers.unshift(cam); return cam; };
     c.layers.addShape = () => { const l = new ShapeLayer(c, "Shape Layer " + (c.layers.length + 1)); c.layers.unshift(l); return l; };
     c.layers.addSolid = (color, n, w, h) => { const l = new Layer(c, n); l._rect = { left: 0, top: 0, width: w, height: h }; c.layers.unshift(l); return l; };
     c.layers.addText = (t) => { const l = new Layer(c, String(t), { text: t }); c.layers.unshift(l); return l; };
+    c.layers.addBoxText = (size, t) => { const l = new Layer(c, String(t), { text: t }); l._rect = { left: 0, top: -size[1] * 0.1, width: size[0], height: size[1] }; l.boxSize = size; c.layers.unshift(l); return l; };
+    c.layers.add = (item) => { const l = new Layer(c, item.name); l.source = item; c.layers.unshift(l); return l; };
     Object.setPrototypeOf(c, ctx.CompItem.prototype);
+    c.id = nextId++;
     items.push(c);
     return c;
   }

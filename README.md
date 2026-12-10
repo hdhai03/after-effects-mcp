@@ -44,11 +44,11 @@ Mọi thay đổi Claude làm đều là một bước Undo (Cmd/Ctrl+Z).
 claude mcp add after-effects -- node "$(pwd)/server/index.js"
 ```
 
-## Tool (54)
+## Tool (55)
 | Nhóm | Tool |
 |---|---|
 | **Đọc** | `ae_get_project_info` · `ae_describe_comp` · `ae_get_selection` · `ae_get_layer_properties` · `ae_get_keyframes` |
-| **Tạo** | `ae_create_comp` · `ae_add_text_layer` · `ae_add_shape_layer` · `ae_add_path` (path tự do, vẽ nét) · `ae_add_layer` · `ae_import_file` · `ae_add_mask` · `ae_add_markers` |
+| **Tạo** | `ae_figma_import` (dựng design từ link Figma) · `ae_create_comp` · `ae_add_text_layer` · `ae_add_shape_layer` · `ae_add_path` (path tự do, vẽ nét) · `ae_add_layer` · `ae_import_file` · `ae_add_mask` · `ae_add_markers` |
 | **Animate** | `ae_animate` (motion dựng sẵn) · `ae_text_animate` (chữ theo ký tự/từ/dòng) · `ae_camera_move` · `ae_set_keyframes` · `ae_edit_keyframes` · `ae_copy_animation` · `ae_set_expression` · `ae_audio_react` · `ae_apply_preset` |
 | **Easing** | tham số `curve` trên các tool keyframe: `easeOutExpo`, `easeInOutCubic`, `easeOutBack`… hoặc `cubic-bezier` [x1,y1,x2,y2] |
 | **Sửa** | `ae_set_property` · `ae_modify_layer` · `ae_layer_action` · `ae_add_effect` · `ae_shape_modifiers` (Trim Paths, Repeater, bo góc) · `ae_gradient` · `ae_find_fonts` |
@@ -56,6 +56,13 @@ claude mcp add after-effects -- node "$(pwd)/server/index.js"
 | **Hàng loạt** | `ae_reframe_comp` (9:16, 1:1, 4:5…) · `ae_data_versions` (nhiều phiên bản từ CSV) · `ae_batch` · `ae_try_change` |
 | **Kiểm tra & xuất** | `ae_self_test` · `ae_preview_frame` · `ae_find_expression_errors` · `ae_undo` · `ae_render` (MP4/MOV/PNG/GIF, chạy nền) · `ae_render_status` · `ae_save_project` |
 | **Tuỳ ý** | `ae_run_jsx` (tắt được) |
+
+## Dựng design từ Figma
+1. Tạo token: Figma → **Settings → Security → Personal access tokens → Generate**, chọn quyền **File content: Read-only**.
+2. Dán token vào ⚙ của panel (ô **Figma token**), hoặc phần cài đặt extension trong Claude Desktop.
+3. Trong Figma, chuột phải frame → **Copy link to selection**, dán vào chat: *"dựng frame này rồi animate tiêu đề bay vào"*.
+
+Claude tạo comp cùng kích thước: chữ thành text layer sửa được (font, cỡ, màu, căn lề, giãn chữ), hình chữ nhật/tròn màu phẳng thành shape layer, còn vector, ảnh, gradient, phần xoay, mask được render PNG từ Figma (lưu ở `~/Documents/AE Claude/figma/`). Tên layer giữ như Figma. Bóng đổ và chữ trộn nhiều kiểu trong một đoạn chưa dựng lại được (Claude sẽ báo). Font phải có trên máy.
 
 ## Dữ liệu của bạn: `~/Documents/AE Claude/`
 - `motion-notes.md` — ghi chú motion: style, quy tắc, sở thích. Claude đọc trước khi làm; nói "nhớ là…" để Claude tự ghi thêm. Mở nhanh: ⚙ → **Ghi chú motion của tôi**.

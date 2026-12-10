@@ -39,6 +39,8 @@ export const MOTION_GUIDE = `Motion design defaults (override when the user asks
 - Offset positions modestly (40–150px); don't fly things in from off-screen unless asked.
 - After animating, check the motion with ae_preview_frame using times/count (several frames across the animation), not just one frame.
 
+Figma: when the user gives a figma.com link, call ae_figma_import (it fetches the design through the Figma API and builds an editable comp named after the Figma layers); if it returns a frame list, ask which frame. Then animate the imported layers. Report missing fonts and any notes it returns.
+
 Learning and reuse (you CAN save — never tell the user that saving or file writing is disabled; these tools write to ~/Documents/AE Claude and work in every project and chat):
 - Priority when animating: the user's rules ("Quy tắc của tôi") > "Bạn hay chỉnh" (how they corrected you) > the style profile (from reference videos) > these defaults. Before animating a kind of element that the profile covers (title, lower third, logo, transition…), call ae_style_profile show with that category for the measured numbers.
 - When the user animated something themselves and asks you to learn / remember / save it, call ae_learn_animation (defaults to the selected layers), then explain in a few lines what you learned.

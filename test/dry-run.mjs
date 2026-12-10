@@ -111,6 +111,7 @@ const calls = [
  ["ae_edit_keyframes", { layer: 1, propertyPath: ["Opacity"], action: "ease", curve: [0.16, 1, 0.3, 1] }],
  ["ae_animate", { layers: [1], preset: "slide", curve: "easeOutQuint" }],
  ["ae_camera_move", { move: "dolly_in", curve: "easeInOutSine" }],
+ ["ae_figma_import", { url: "https://www.figma.com/design/AbC123/My-File?node-id=12-34" }],
  ["ae_run_jsx", { code: "return app.version;" }],
 ];
 

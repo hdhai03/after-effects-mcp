@@ -8,6 +8,7 @@ import { execFile } from "child_process";
 import { addMotionTools } from "./tools-motion.js";
 import { resolveCurve, EASING_NAMES } from "./easing.js";
 import { addProTools, startAerenderJob, convertToGif } from "./tools-pro.js";
+import { addFigmaTools } from "./tools-figma.js";
 
 const L = (v) => JSON.stringify(v); // nhúng giá trị JS thành literal ExtendScript an toàn
 const expandHome = (p) => p.replace(/^~(?=$|[\\/])/, os.homedir());
@@ -24,7 +25,7 @@ export const READ_ONLY_TOOLS = new Set([
 const NOT_BATCHABLE = new Set([
   "ae_preview_frame", "ae_render", "ae_save_project", "ae_undo", "ae_batch", "ae_try_change", "ae_self_test",
   "ae_reference_frames", "ae_compare_reference", "ae_library_save", "ae_library_list", "ae_motion_notes", "ae_render_status", "ae_learn_animation", "ae_list_media", "ae_save_reference_study",
-  "ae_reference_scan", "ae_style_profile", "ae_snapshot_animation", "ae_learn_from_edits",
+  "ae_reference_scan", "ae_style_profile", "ae_snapshot_animation", "ae_learn_from_edits", "ae_figma_import",
 ]);
 
 /** Lọc danh sách tool theo cấu hình: readOnly chỉ giữ tool đọc; allowRunJsx=false bỏ ae_run_jsx. */
@@ -683,6 +684,9 @@ export function createTools(ctx) {
 
   // v1.6: tự kiểm tra, video ref, thư viện, ghi chú, chữ, shape, gradient, khung hình, dữ liệu, render nền
   addProTools(def, { runJsx, workDir: WORK, dryRun: ctx.dryRun, compArg, layerArg, curveArg });
+
+  // v1.9: dựng design từ link Figma
+  addFigmaTools(def, { runJsx, dryRun: ctx.dryRun });
 
   // 30. Script tuỳ ý
   def(
