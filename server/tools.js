@@ -7,6 +7,7 @@ import path from "path";
 import { execFile } from "child_process";
 import { addMotionTools } from "./tools-motion.js";
 import { resolveCurve, EASING_NAMES } from "./easing.js";
+import { addDesignTools } from "./tools-design.js";
 import { addProTools, startAerenderJob, convertToGif } from "./tools-pro.js";
 import { addFigmaTools } from "./tools-figma.js";
 
@@ -25,7 +26,7 @@ export const READ_ONLY_TOOLS = new Set([
 const NOT_BATCHABLE = new Set([
   "ae_preview_frame", "ae_render", "ae_save_project", "ae_undo", "ae_batch", "ae_try_change", "ae_self_test",
   "ae_reference_frames", "ae_compare_reference", "ae_library_save", "ae_library_list", "ae_motion_notes", "ae_render_status", "ae_learn_animation", "ae_list_media", "ae_save_reference_study",
-  "ae_reference_scan", "ae_style_profile", "ae_snapshot_animation", "ae_learn_from_edits", "ae_figma_import",
+  "ae_reference_scan", "ae_style_profile", "ae_snapshot_animation", "ae_learn_from_edits", "ae_figma_import", "ae_knowledge",
 ]);
 
 /** Lọc danh sách tool theo cấu hình: readOnly chỉ giữ tool đọc; allowRunJsx=false bỏ ae_run_jsx. */
@@ -687,6 +688,7 @@ export function createTools(ctx) {
 
   // v1.9: dựng design từ link Figma
   addFigmaTools(def, { runJsx, dryRun: ctx.dryRun });
+  addDesignTools(def, { runJsx, compArg, layerArg, curveArg });
 
   // 30. Script tuỳ ý
   def(

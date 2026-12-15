@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "after-effects-mcp",
   "display_name": "After Effects MCP",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Cho Claude điều khiển Adobe After Effects trên macOS: comp, layer, keyframe với easing chính xác, animate chữ, shape, camera, học từ video ref, thư viện công thức, render.",
   "author": {
     "name": "Hoàng Đức Hải"
@@ -239,6 +239,14 @@
     {
       "name": "ae_figma_import",
       "description": "Dựng design từ link Figma thành comp AE"
+    },
+    {
+      "name": "ae_knowledge",
+      "description": "Kiến thức design/motion: SaaS, explainer, bố cục, quy trình; lưu kiến thức bạn dạy"
+    },
+    {
+      "name": "ae_motion_pattern",
+      "description": "Mẫu chuyển động SaaS/explainer dựng sẵn: số đếm, biểu đồ, zoom UI, con trỏ click, callout, toast, gõ chữ, checklist, khung trình duyệt, chuyển cảnh"
     },
     {
       "name": "ae_run_jsx",

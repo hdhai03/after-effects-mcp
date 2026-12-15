@@ -122,9 +122,9 @@ const FACTORY = {
   "ADBE Ramp": () => new Group("Gradient Ramp", "ADBE Ramp", [new Prop("Start of Ramp", "ADBE Ramp-0001", [0, 0], PropertyValueType.TwoD_SPATIAL), new Prop("Start Color", "ADBE Ramp-0002", [0, 0, 0], PropertyValueType.COLOR), new Prop("End of Ramp", "ADBE Ramp-0003", [0, 100], PropertyValueType.TwoD_SPATIAL), new Prop("End Color", "ADBE Ramp-0004", [1, 1, 1], PropertyValueType.COLOR), new Prop("Ramp Shape", "ADBE Ramp-0005", 1)]),
   "ADBE Vector Group": () => new Group("Group 1", "ADBE Vector Group", [new Group("Contents", "ADBE Vectors Group", [], true)]),
   "ADBE Vector Shape - Group": () => new Group("Path 1", "ADBE Vector Shape - Group", [new Prop("Path", "ADBE Vector Shape", null, PropertyValueType.SHAPE)]),
-  "ADBE Vector Shape - Rect": () => new Group("Rectangle Path 1", "ADBE Vector Shape - Rect", [new Prop("Size", "ADBE Vector Rect Size", [100, 100], PropertyValueType.TwoD), new Prop("Roundness", "ADBE Vector Rect Roundness", 0)]),
+  "ADBE Vector Shape - Rect": () => new Group("Rectangle Path 1", "ADBE Vector Shape - Rect", [new Prop("Size", "ADBE Vector Rect Size", [100, 100], PropertyValueType.TwoD), new Prop("Position", "ADBE Vector Rect Position", [0, 0], PropertyValueType.TwoD_SPATIAL), new Prop("Roundness", "ADBE Vector Rect Roundness", 0)]),
   "ADBE Vector Graphic - Fill": () => new Group("Fill 1", "ADBE Vector Graphic - Fill", [new Prop("Color", "ADBE Vector Fill Color", [1, 1, 1], PropertyValueType.COLOR), new Prop("Opacity", "ADBE Vector Fill Opacity", 100)]),
-  "ADBE Vector Shape - Ellipse": () => new Group("Ellipse Path 1", "ADBE Vector Shape - Ellipse", [new Prop("Size", "ADBE Vector Ellipse Size", [100, 100], PropertyValueType.TwoD)]),
+  "ADBE Vector Shape - Ellipse": () => new Group("Ellipse Path 1", "ADBE Vector Shape - Ellipse", [new Prop("Size", "ADBE Vector Ellipse Size", [100, 100], PropertyValueType.TwoD), new Prop("Position", "ADBE Vector Ellipse Position", [0, 0], PropertyValueType.TwoD_SPATIAL)]),
   "ADBE Vector Graphic - Stroke": () => new Group("Stroke 1", "ADBE Vector Graphic - Stroke", [new Prop("Color", "ADBE Vector Stroke Color", [1, 1, 1], PropertyValueType.COLOR), new Prop("Stroke Width", "ADBE Vector Stroke Width", 2), new Prop("Line Cap", "ADBE Vector Stroke Line Cap", 1), new Prop("Line Join", "ADBE Vector Stroke Line Join", 1)]),
   "ADBE Vector Filter - Trim": () => new Group("Trim Paths 1", "ADBE Vector Filter - Trim", [new Prop("Start", "ADBE Vector Trim Start", 0), new Prop("End", "ADBE Vector Trim End", 100), new Prop("Offset", "ADBE Vector Trim Offset", 0)]),
   "ADBE Vector Filter - Repeater": () => new Group("Repeater 1", "ADBE Vector Filter - Repeater", [new Prop("Copies", "ADBE Vector Repeater Copies", 3), new Prop("Offset", "ADBE Vector Repeater Offset", 0), new Group("Transform", "ADBE Vector Repeater Transform", [new Prop("Position", "ADBE Vector Repeater Position", [100, 0], PropertyValueType.TwoD_SPATIAL), new Prop("Scale", "ADBE Vector Repeater Scale", [100, 100], PropertyValueType.TwoD), new Prop("Rotation", "ADBE Vector Repeater Rotation", 0), new Prop("Start Opacity", "ADBE Vector Repeater Opacity 1", 100), new Prop("End Opacity", "ADBE Vector Repeater Opacity 2", 100)])]),
@@ -155,7 +155,10 @@ export class Layer extends Group {
   set inPoint(v) { this._in = v - this.startTime; }
   get outPoint() { return this._out + this.startTime; }
   set outPoint(v) { this._out = v - this.startTime; }
-  get parent() { return null; }
+  get parent() { return this._parent || null; }
+  set parent(l) { this._parent = l; }
+  moveAfter(other) { const L = this.comp.layers; L.splice(L.indexOf(this), 1); L.splice(L.indexOf(other) + 1, 0, this); }
+  moveToBeginning() { const L = this.comp.layers; L.splice(L.indexOf(this), 1); L.unshift(this); }
   sourceRectAtTime() { return this._rect || { left: -200, top: -100, width: 400, height: 200 }; }
   moveBefore(other) { const L = this.comp.layers; L.splice(L.indexOf(this), 1); L.splice(L.indexOf(other), 0, this); }
   remove() { this.comp.layers.splice(this.comp.layers.indexOf(this), 1); }

@@ -11,7 +11,7 @@ import { createApiBackend, describeApiError } from "./backends/api.js";
 import { createClaudeCodeBackend } from "./backends/claude-code.js";
 import pkg from "../../package.json";
 import { getLatestRelease, installPanelUpdate, compareVersions, normalizeExtensionPath, openUrl } from "./updater.js";
-import { notesForPrompt, notesPath, readNotes, libraryDir } from "../../server/userdata.js";
+import { notesForPrompt, notesPath, readNotes, libraryDir, knowledgeDir } from "../../server/userdata.js";
 import { saveChat, loadChat, deleteChat } from "./chat-store.js";
 import { readImage, messageContent, filePath, MAX_IMAGES } from "./attachments.js";
 import { execFile } from "child_process";
@@ -607,4 +607,5 @@ function openPath(p) {
 }
 $("open-notes").addEventListener("click", () => { readNotes(); openPath(notesPath()); });
 $("open-library").addEventListener("click", () => { fs.mkdirSync(libraryDir(), { recursive: true }); openPath(libraryDir()); });
+$("open-knowledge").addEventListener("click", () => { fs.mkdirSync(knowledgeDir(), { recursive: true }); openPath(knowledgeDir()); });
 

@@ -1025,11 +1025,11 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
     l.property("ADBE Text Properties").property("ADBE Text Animators").property(ai).property("ADBE Text Selectors").addProperty("ADBE Text Expressible Selector");
     var sel = l.property("ADBE Text Properties").property("ADBE Text Animators").property(ai).property("ADBE Text Selectors").property(1);
     sel.property("ADBE Text Range Type2").setValue(${basedOn});
-    var ex = ${L(bezierExpressionFn("ease", c))} + "\\n" +
+    var ex = ${L(bezierExpressionFn("__ez", c))} + "\\n" +
       "var k = " + ${L(orderExpr)} + ";\\n" +
       "var p = (time - " + t0 + " - k * ${st}) / ${a.duration};\\n" +
       "p = Math.min(Math.max(p, 0), 1);\\n" +
-      "var a = " + (${L(a.mode)} === "in" ? "(1 - ease(p)) * 100" : "ease(p) * 100") + ";\\n" +
+      "var a = " + (${L(a.mode)} === "in" ? "(1 - __ez(p)) * 100" : "__ez(p) * 100") + ";\\n" +
       "[a, a, a]";
     sel.property("ADBE Text Expressible Amount").expression = ex;
     out.push({ layer: l.name, animator: "Claude Text " + ${L(`${a.preset} ${a.mode}`)}, units: units, from: Math.round(t0 * 1000) / 1000, to: Math.round((t0 + total) * 1000) / 1000 });

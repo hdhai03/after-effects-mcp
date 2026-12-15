@@ -14,6 +14,7 @@ export const notesPath = () => path.join(dataDir(), "motion-notes.md");
 export const libraryDir = () => path.join(dataDir(), "library");
 export const chatsDir = () => path.join(dataDir(), "chats");
 export const referencesDir = () => path.join(dataDir(), "references");
+export const knowledgeDir = () => path.join(dataDir(), "knowledge");
 
 const NOTES_TEMPLATE = `# Ghi chú motion của tôi
 

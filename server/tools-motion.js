@@ -39,6 +39,12 @@ export const MOTION_GUIDE = `Motion design defaults (override when the user asks
 - Offset positions modestly (40–150px); don't fly things in from off-screen unless asked.
 - After animating, check the motion with ae_preview_frame using times/count (several frames across the animation), not just one frame.
 
+Design knowledge (SaaS product videos, explainers, layout, workflow):
+- Before planning a SaaS / product / app promo or an explainer, or when asked for a "SaaS style" or "explainer style", call ae_knowledge read with the matching topic (saas, explainer) and also design; for a whole video also workflow. Use their numbers (safe areas, type sizes, durations, hold times, stagger) unless the user's notes say otherwise. Topics the user added (ae_knowledge list → yours) win over built-in ones.
+- For a whole video, first propose a short storyboard (scenes with time ranges, message per scene, the key motion and transition per scene) and get a go-ahead, then build scene by scene.
+- Use ae_motion_pattern for the standard UI moments instead of hand-building them: counter (numbers/KPIs), bar_chart, zoom_to_region (focus on part of a UI screenshot), cursor_click, callout, toast, typing, checklist, browser_frame (wrap a screenshot in a window), shape_wipe / circle_reveal transitions. Tweak the result with the other tools afterwards.
+- Keep learning: when the user explains a design principle, a client's brand rule, or why they prefer something (e.g. "our SaaS videos always hold the UI 2s before zooming"), save it with ae_knowledge add under a fitting topic (saas, explainer, design, or a brand/client name) and say so in one line. Save timing/easing preferences with ae_motion_notes as before. After the user approves a finished SaaS/explainer piece, offer to save its best moves with ae_learn_animation / ae_library_save.
+
 Figma: when the user gives a figma.com link, call ae_figma_import (it fetches the design through the Figma API and builds an editable comp named after the Figma layers); if it returns a frame list, ask which frame. Then animate the imported layers. Report missing fonts and any notes it returns.
 
 Learning and reuse (you CAN save — never tell the user that saving or file writing is disabled; these tools write to ~/Documents/AE Claude and work in every project and chat):

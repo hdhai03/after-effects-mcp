@@ -44,7 +44,7 @@ Mọi thay đổi Claude làm đều là một bước Undo (Cmd/Ctrl+Z).
 claude mcp add after-effects -- node "$(pwd)/server/index.js"
 ```
 
-## Tool (55)
+## Tool (57)
 | Nhóm | Tool |
 |---|---|
 | **Đọc** | `ae_get_project_info` · `ae_describe_comp` · `ae_get_selection` · `ae_get_layer_properties` · `ae_get_keyframes` |
@@ -53,9 +53,13 @@ claude mcp add after-effects -- node "$(pwd)/server/index.js"
 | **Easing** | tham số `curve` trên các tool keyframe: `easeOutExpo`, `easeInOutCubic`, `easeOutBack`… hoặc `cubic-bezier` [x1,y1,x2,y2] |
 | **Sửa** | `ae_set_property` · `ae_modify_layer` · `ae_layer_action` · `ae_add_effect` · `ae_shape_modifiers` (Trim Paths, Repeater, bo góc) · `ae_gradient` · `ae_find_fonts` |
 | **Học & dùng lại** | `ae_learn_animation` · `ae_reference_scan` + `ae_reference_frames` + `ae_save_reference_study` + `ae_list_media` (học video ref) · `ae_style_profile` · `ae_snapshot_animation` + `ae_learn_from_edits` (học từ cách bạn sửa) · + `ae_compare_reference` (học từ video ref) · `ae_library_save` / `ae_library_list` / `ae_library_apply` (thư viện công thức) · `ae_motion_notes` (ghi chú style của bạn) |
+| **SaaS & explainer** | `ae_motion_pattern` (số đếm, biểu đồ cột, zoom vào UI, con trỏ click, callout, toast, gõ chữ, checklist, khung trình duyệt, chuyển cảnh wipe / vòng tròn) · `ae_knowledge` (kiến thức design, SaaS, explainer, quy trình + kiến thức bạn dạy) |
 | **Hàng loạt** | `ae_reframe_comp` (9:16, 1:1, 4:5…) · `ae_data_versions` (nhiều phiên bản từ CSV) · `ae_batch` · `ae_try_change` |
 | **Kiểm tra & xuất** | `ae_self_test` · `ae_preview_frame` · `ae_find_expression_errors` · `ae_undo` · `ae_render` (MP4/MOV/PNG/GIF, chạy nền) · `ae_render_status` · `ae_save_project` |
 | **Tuỳ ý** | `ae_run_jsx` (tắt được) |
+
+## Video SaaS & explainer
+Claude có sẵn bộ kiến thức nghề (vùng an toàn, cỡ chữ, nhịp, cấu trúc kịch bản SaaS/explainer, thông số micro-interaction, các style Stripe/Linear/Apple/Notion…) và đọc nó trước khi lên kế hoạch. Với cả video, Claude đề xuất storyboard trước rồi dựng từng cảnh. Ví dụ: *"làm video SaaS 30s giới thiệu tính năng dashboard từ ảnh chụp màn hình này, style Linear"*.
 
 ## Dựng design từ Figma
 1. Tạo token: Figma → **Settings → Security → Personal access tokens → Generate**, chọn quyền **File content: Read-only**.
@@ -68,6 +72,7 @@ Claude tạo comp cùng kích thước: chữ thành text layer sửa được (
 - `motion-notes.md` — ghi chú motion: style, quy tắc, sở thích. Claude đọc trước khi làm; nói "nhớ là…" để Claude tự ghi thêm. Mở nhanh: ⚙ → **Ghi chú motion của tôi**.
 - `library/` — công thức animation đã lưu (keyframe + easing thật, ghi chú phân tích). Dùng lại ở mọi project và cuộc trò chuyện.
 - `references/` — bài phân tích các video ref Claude đã học.
+- `knowledge/` — kiến thức design bạn dạy thêm (quy chuẩn brand, khách hàng, nguyên tắc riêng), mỗi chủ đề một file `.md`, ưu tiên hơn kiến thức có sẵn. Nói "nhớ nguyên tắc này cho video SaaS…" để Claude tự ghi. Mở nhanh: ⚙ → **Kiến thức design**.
 - `chats/` — lịch sử chat của panel theo từng project.
 
 **Dạy Claude cách bạn animate:** tự animate trong AE, chọn các layer đó rồi bấm **✦ Học animation này** trên thanh "Đang chọn" (hoặc nhắn "học cách mình animate cái này"). Claude đo keyframe thật (thời lượng, easing dạng cubic-bezier, độ lệch giữa các layer), lưu thành công thức và ghi tóm tắt vào ghi chú motion — dùng lại được ở mọi project.
