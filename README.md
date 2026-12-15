@@ -71,7 +71,7 @@ Claude tạo comp cùng kích thước: chữ thành text layer sửa được (
 ## Dữ liệu của bạn: `~/Documents/AE Claude/`
 - `motion-notes.md` — ghi chú motion: style, quy tắc, sở thích. Claude đọc trước khi làm; nói "nhớ là…" để Claude tự ghi thêm. Mở nhanh: ⚙ → **Ghi chú motion của tôi**.
 - `library/` — công thức animation đã lưu (keyframe + easing thật, ghi chú phân tích). Dùng lại ở mọi project và cuộc trò chuyện.
-- `references/` — bài phân tích các video ref Claude đã học.
+- `references/` — bài phân tích các video ref Claude đã học: chuyển động (thời lượng, easing, lệch nhịp), camera, và design (style, bố cục, chữ, màu, nền, cách thể hiện UI, nhịp cảnh).
 - `knowledge/` — kiến thức design bạn dạy thêm (quy chuẩn brand, khách hàng, nguyên tắc riêng), mỗi chủ đề một file `.md`, ưu tiên hơn kiến thức có sẵn. Nói "nhớ nguyên tắc này cho video SaaS…" để Claude tự ghi. Mở nhanh: ⚙ → **Kiến thức design**.
 - `chats/` — lịch sử chat của panel theo từng project.
 

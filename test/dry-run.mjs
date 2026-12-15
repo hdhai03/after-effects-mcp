@@ -81,7 +81,7 @@ const calls = [
  ["ae_compare_reference", { count: 3, refOffset: 0.5 }],
  ["ae_reference_frames", { path: "~/Desktop/ref.mp4", keepInProject: false }],
  ["ae_list_media", { folder: os.tmpdir() }],
- ["ae_save_reference_study", { video: "~/a.mp4", title: "Ref A", summary: "x", segments: [{ category: "title", duration: 0.4, easing: "easeOutExpo", measured: true }], transitions: ["cắt thẳng"] }],
+ ["ae_save_reference_study", { video: "~/a.mp4", title: "Ref A", summary: "x", segments: [{ category: "title", duration: 0.4, easing: "easeOutExpo", measured: true }], transitions: ["cắt thẳng"], design: { layout: ["bento grid"], camera: ["push-in 105%"] } }],
  ["ae_reference_frames", { path: "~/Desktop/ref.mp4", layout: "frames", count: 4 }],
  ["ae_reference_frames", { path: "~/Desktop/ref.mp4", start: 1, end: 1.6, count: 6, keepInProject: false }],
  ["ae_reference_scan", { path: "~/Desktop/ref.mp4" }],

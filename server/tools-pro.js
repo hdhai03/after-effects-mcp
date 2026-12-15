@@ -9,7 +9,7 @@ import { resolveCurve, bezierExpressionFn, EASING_NAMES } from "./easing.js";
 import { readNotes, writeNotes, notesPath, recipeDir, listRecipes, readRecipe, libraryDir, referencesDir, recipeSlug } from "./userdata.js";
 import { analyzeRecipe, segmentCurve } from "./learn.js";
 import { analyzeFrames } from "./vision.js";
-import { CATEGORIES, SECTION, readStudies, studiedIndex, rebuildProfile, buildProfile, renderProfile, getSection, setSection, appendToSection, rulesTitle, readEditsLog, renderEdits, editsLogPath } from "./profile.js";
+import { CATEGORIES, DESIGN_FIELDS, SECTION, readStudies, studiedIndex, rebuildProfile, buildProfile, renderProfile, getSection, setSection, appendToSection, rulesTitle, readEditsLog, renderEdits, editsLogPath } from "./profile.js";
 
 const L = (v) => JSON.stringify(v);
 const text = (v) => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -553,6 +553,11 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
       fonts: z.array(z.string()).default([]),
       palette: z.array(z.string()).default([]).describe("mã màu #RRGGBB"),
       cutsPer10s: z.number().min(0).optional(),
+      design: z
+        .object(Object.fromEntries(Object.entries(DESIGN_FIELDS).map(([k, label]) => [k, z.array(z.string()).max(8).default([]).describe(label)])))
+        .partial()
+        .default({})
+        .describe("design, bố cục, style — mỗi mục vài cụm ngắn CÓ SỐ khi được, để gộp được qua nhiều video. style: 'flat UI tối', 'glassmorphism', '3D clay'; layout: 'bento grid 3 cột', 'chữ giữa + UI nổi dưới', 'lề 120px'; typography: 'sans đậm 140px, chữ thường', 'nhấn 1 từ bằng màu'; color: 'nền tối #0B0B0F + 1 màu nhấn tím', 'glow mềm'; background: 'gradient mesh chuyển chậm'; camera: 'push-in chậm 100→108% trong 3s', 'UI nghiêng 3D xoay nhẹ', 'parallax 3 lớp'; ui: 'cắt UI thành thẻ rời bay vào', 'con trỏ thao tác thật', 'zoom vào nút rồi click'; rhythm: 'mỗi cảnh 1.5–2s', 'cắt theo beat nhạc', 'hook 3s đầu'"),
       analysis: z.string().optional().describe("markdown chi tiết thêm (không bắt buộc)"),
       tags: z.array(z.string()).default([]),
     },
@@ -568,11 +573,11 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
       try { st = fs.statSync(video); } catch {}
       const study = {
         title: a.title, video, videoSize: st ? st.size : undefined, videoMtimeMs: st ? st.mtimeMs : undefined, studiedAt: new Date().toISOString(),
-        summary: a.summary, segments: a.segments, transitions: a.transitions, fonts: a.fonts, palette: a.palette, cutsPer10s: a.cutsPer10s, tags: a.tags,
+        summary: a.summary, segments: a.segments, transitions: a.transitions, fonts: a.fonts, palette: a.palette, cutsPer10s: a.cutsPer10s, design: a.design, tags: a.tags,
       };
       fs.writeFileSync(path.join(dir, slug + ".json"), JSON.stringify(study, null, 2));
       const segLines = a.segments.map((s) => `- **${CATEGORIES[s.category]}**${s.element ? ` (${s.element})` : ""}: ${[s.property, s.duration && `${s.duration}s`, s.easing && (Array.isArray(s.easing) ? `cubic-bezier(${s.easing.join(",")})` : s.easing), s.stagger && `lệch ${s.stagger}s`, s.distance && `${s.distance}px`, s.overshoot && "overshoot", s.measured ? "đo bằng số liệu" : "ước lượng"].filter(Boolean).join(", ")}${s.notes ? ` — ${s.notes}` : ""}`);
-      fs.writeFileSync(path.join(dir, slug + ".md"), [`# ${a.title}`, "", `- Video: ${video}`, `- Ngày học: ${study.studiedAt.slice(0, 10)}`, "", a.summary, "", "## Chuyển động", ...segLines, "", a.transitions.length ? `Chuyển cảnh: ${a.transitions.join(", ")}` : "", a.analysis ? `\n${a.analysis.trim()}` : "", ""].join("\n"));
+      fs.writeFileSync(path.join(dir, slug + ".md"), [`# ${a.title}`, "", `- Video: ${video}`, `- Ngày học: ${study.studiedAt.slice(0, 10)}`, "", a.summary, "", ...((d) => (d.length ? ["## Design & bố cục", ...d, ""] : []))(Object.entries(DESIGN_FIELDS).filter(([k]) => a.design[k] && a.design[k].length).map(([k, label]) => `- **${label}:** ${a.design[k].join("; ")}`)), "## Chuyển động", ...segLines, "", a.transitions.length ? `Chuyển cảnh: ${a.transitions.join(", ")}` : "", a.analysis ? `\n${a.analysis.trim()}` : "", ""].join("\n"));
       const profile = rebuildProfile();
       return text({ saved: path.join(dir, slug + ".json"), replacedEarlierStudy: !!old, profile: { videos: profile.videos, categories: profile.categories.map((c) => `${c.label}: ${c.segments} đoạn / ${c.videos} video`) } });
     }

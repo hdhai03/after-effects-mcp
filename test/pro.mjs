@@ -211,9 +211,10 @@ await test("học thư mục video ref: bài học có cấu trúc → hồ sơ 
     segments: durations.map((d) => ({ category: "title", property: "position", duration: d, easing, stagger: 0.05, distance: 80, measured: true })),
     transitions: ["mask wipe ngang"], fonts: ["Montserrat-Bold"], palette: ["#ff5a1f"], cutsPer10s: 3, ...extra,
   });
-  await study(path.join(boards, "Board 1/intro.mp4"), "Intro", [0.4, 0.5], "easeOutExpo");
+  await study(path.join(boards, "Board 1/intro.mp4"), "Intro", [0.4, 0.5], "easeOutExpo", { design: { style: ["flat UI tối"], camera: ["push-in chậm 100→108% trong 3s"] } });
   await study(path.join(boards, "Board 1/logo.MOV"), "Logo reveal", [0.6], [0.16, 1, 0.3, 1], { segments: [{ category: "logo", property: "scale", duration: 0.7, easing: "easeOutBack", overshoot: true }, { category: "title", duration: 0.45, easing: "easeOutQuint" }] });
-  const s3 = await study(path.join(boards, "outro.webm"), "Outro", [0.5], "easeOutExpo", { transitions: ["cắt thẳng"] });
+  const s3 = await study(path.join(boards, "outro.webm"), "Outro", [0.5], "easeOutExpo", { transitions: ["cắt thẳng"], design: { style: ["flat UI tối", "glow tím"], layout: ["bento grid 3 cột"] } });
+  assert.match(fs.readFileSync(path.join(dataDir, "references", "outro.md"), "utf8"), /## Design & bố cục\n- \*\*Style hình ảnh:\*\* flat UI tối; glow tím\n- \*\*Bố cục:\*\* bento grid 3 cột/);
   eq(s3.profile.videos, 3);
 
   const notes = (await call("ae_motion_notes", {})).notes;
@@ -223,6 +224,7 @@ await test("học thư mục video ref: bài học có cấu trúc → hồ sơ 
   assert.match(prof, /\*\*Tiêu đề \/ chữ lớn\*\* \(3 video\): thời lượng ~0\.48s \(0\.44–0\.5\); easing easeOutExpo 75%, easeOutQuint 25%; lệch 0\.05s; di chuyển ~80px; thường animate position\./);
   assert.match(prof, /\*\*Logo\*\* \(1 video, ít dữ liệu\): thời lượng ~0\.7s; easing easeOutBack 100%; overshoot 1\/1/);
   assert.match(prof, /Chuyển cảnh hay dùng:\*\* mask wipe ngang \(2\/3\), cắt thẳng \(1\/3\)/);
+  assert.match(prof, /Design & bố cục:\n- \*\*Style hình ảnh:\*\* flat UI tối \(2\); glow tím\.\n- \*\*Bố cục:\*\* bento grid 3 cột\.\n- \*\*Camera:\*\* push-in chậm 100→108% trong 3s\./);
 
   // học lại cùng video → thay bài cũ, không nhân đôi thống kê
   const again = await study(path.join(boards, "outro.webm"), "Outro (lại)", [0.5], "easeOutExpo");

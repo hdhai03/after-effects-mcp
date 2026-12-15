@@ -5,6 +5,18 @@ import path from "path";
 import { readNotes, writeNotes, referencesDir, dataDir } from "./userdata.js";
 import { nearestEasing } from "./learn.js";
 
+// Nhận xét design / bố cục / style của mỗi video ref (danh sách cụm từ ngắn), gộp vào hồ sơ theo tần suất.
+export const DESIGN_FIELDS = {
+  style: "Style hình ảnh",
+  layout: "Bố cục",
+  typography: "Chữ",
+  color: "Màu & ánh sáng",
+  background: "Nền",
+  camera: "Camera",
+  ui: "Cách thể hiện UI",
+  rhythm: "Nhịp & cấu trúc",
+};
+
 export const CATEGORIES = {
   intro_title: "Tiêu đề mở đầu",
   title: "Tiêu đề / chữ lớn",
@@ -135,6 +147,7 @@ export function buildProfile(studies) {
     transitions: topCounts(all("transitions"), 4).map(([n, c]) => `${n} (${c}/${studies.length})`),
     fonts: topCounts(all("fonts"), 3).map(([n, c]) => `${n} (${c})`),
     palette: topCounts(all("palette").map((x) => String(x).toUpperCase()), 6).map(([n]) => n),
+    design: Object.fromEntries(Object.keys(DESIGN_FIELDS).map((k) => [k, topCounts(studies.flatMap((s) => (s.design && s.design[k]) || []).map((x) => String(x).trim()).filter(Boolean), 5).map(([n, c]) => `${n}${c > 1 ? ` (${c})` : ""}`)])),
     pace: (() => { const p = studies.map((s) => s.cutsPer10s).filter((x) => typeof x === "number"); return p.length ? r2(quantile(p, 0.5)) : null; })(),
   };
 }
@@ -156,6 +169,11 @@ export function renderProfile(p, date = new Date().toISOString().slice(0, 10)) {
   if (p.pace) lines.push(`- **Nhịp cắt:** ~${p.pace} lần cắt / 10s.`);
   if (p.fonts.length) lines.push(`- **Font:** ${p.fonts.join(", ")}.`);
   if (p.palette.length) lines.push(`- **Màu hay gặp:** ${p.palette.join(", ")}.`);
+  const design = Object.entries(DESIGN_FIELDS).filter(([k]) => p.design && p.design[k] && p.design[k].length);
+  if (design.length) {
+    lines.push("", "Design & bố cục:");
+    for (const [k, label] of design) lines.push(`- **${label}:** ${p.design[k].join("; ")}.`);
+  }
   return lines.join("\n");
 }
 
