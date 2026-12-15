@@ -118,9 +118,14 @@ export function addDesignTools(def, { runJsx, compArg, layerArg, curveArg }) {
   function T(l) { return l.property("ADBE Transform Group"); }
   function keys(p, times, vals, curve) {
     var ks = [];
-    for (var i = 0; i < times.length; i++) { var k = p.addKey(times[i]); p.setValueAtKey(k, vals[i]); }
-    for (var j = 0; j < times.length; j++) ks.push(p.nearestKeyIndex(times[j]));
+    for (var i = 0; i < times.length; i++) { var k = p.addKey(__snapT(c, times[i])); p.setValueAtKey(k, vals[i]); }
+    for (var j = 0; j < times.length; j++) ks.push(p.nearestKeyIndex(__snapT(c, times[j])));
     if (curve) __curveKeys(p, ks, curve);
+  }
+  function slider(l, name, times, vals, curve) {
+    var fx = l.property("ADBE Effect Parade").addProperty("ADBE Slider Control");
+    fx.name = name;
+    keys(l.property("ADBE Effect Parade").property(name).property("ADBE Slider Control-0001"), times, vals, curve);
   }
   function shapeLayer(name) {
     var l = c.layers.addShape(); l.name = name; made.push(name);
@@ -180,18 +185,18 @@ export function addDesignTools(def, { runJsx, compArg, layerArg, curveArg }) {
       if (P === "counter") {
         need("to");
         const d = a.duration ?? 1.4;
-        const expr = `${bezierExpressionFn("__ez", C("easeOutExpo"))}
-var p = Math.min(Math.max((time - ${a.start}) / ${d}, 0), 1);
-var v = ${a.from} + (${a.to} - ${a.from}) * __ez(p);
+        // số chạy bằng KEYFRAME trên Slider "Value" (sửa nhịp/easing ngay trên timeline); expression chỉ định dạng số
+        const expr = `var v = effect("Value")("ADBE Slider Control-0001");
 var s = v.toFixed(${a.decimals}).split(".");
 s[0] = s[0].replace(/\\B(?=(\\d{3})+(?!\\d))/g, ${L(a.separator)});
 ${L(a.prefix)} + s.join(".") + ${L(a.suffix)}`;
         body = `
   var l = textLayer("Counter", ${L(a.prefix + a.to + a.suffix)}, ${a.fontSize ?? 160}, ${L(a.color)}, "center");
   T(l).property("ADBE Position").setValue(${a.position ? L(a.position) : "[c.width / 2, c.height / 2]"});
+  slider(l, "Value", [t0, t0 + ${d}], [${a.from}, ${a.to}], ${L(C("easeOutExpo"))});
   l.property("ADBE Text Properties").property("ADBE Text Document").expression = ${L(expr)};
   fadeIn(l, t0, 0.3);
-  return { pattern: "counter", layers: made, from: t0, to: t0 + ${d} };`;
+  return { pattern: "counter", layers: made, from: t0, to: t0 + ${d}, control: "Slider 'Value' (keyframe)" };`;
       } else if (P === "bar_chart") {
         need("values");
         const d = a.duration ?? 0.7, st = a.stagger ?? 0.08;
@@ -309,15 +314,17 @@ ${L(a.prefix)} + s.join(".") + ${L(a.suffix)}`;
       } else if (P === "typing") {
         need("text");
         const cps = 18, n = a.text.length, d = a.duration ?? n / cps;
-        const expr = `var full = ${L(a.text)}, d = ${d};
-var n = Math.max(0, Math.min(full.length, Math.floor((time - ${a.start}) / d * full.length + 0.0001)));
+        // số ký tự hiện ra là KEYFRAME trên Slider "Characters" (tuyến tính = gõ đều); expression chỉ cắt chuỗi + con trỏ nhấp nháy
+        const expr = `var full = ${L(a.text)};
+var n = Math.max(0, Math.min(full.length, Math.floor(effect("Characters")("ADBE Slider Control-0001") + 0.0001)));
 var blink = Math.floor((time - ${a.start}) * 2) % 2 === 0;
 full.substr(0, n) + ((n < full.length || blink) ? "|" : " ")`;
         body = `
   var l = textLayer("Typing", ${L(a.text + "|")}, ${a.fontSize ?? 48}, ${L(a.color)}, "left");
   T(l).property("ADBE Position").setValue(${a.position ? L(a.position) : "[c.width * 0.25, c.height / 2]"});
+  slider(l, "Characters", [t0, t0 + ${d}], [0, ${n}], null);
   l.property("ADBE Text Properties").property("ADBE Text Document").expression = ${L(expr)};
-  return { pattern: "typing", layers: made, from: t0, to: t0 + ${d} };`;
+  return { pattern: "typing", layers: made, from: t0, to: t0 + ${d}, control: "Slider 'Characters' (keyframe)" };`;
       } else if (P === "checklist") {
         need("items");
         const st = a.stagger ?? 0.3, fs_ = a.fontSize ?? 40;
@@ -393,7 +400,28 @@ full.substr(0, n) + ((n < full.length || blink) ? "|" : " ")`;
   keys(m.property("ADBE Mask Offset"), [t0, t0 + ${d}], [0, far], ${L(C("easeInOutCubic"))});
   return { pattern: "circle_reveal", layer: l.name, from: t0, to: t0 + ${d} };`;
       }
-      return text(await runJsx(head + body, { undoName: `Claude: ${P}` }));
+      // tô màu lớp chuyển động cho mọi key vừa tạo (layer mới: đoạn đầu = vào, đoạn quay về giá trị ban đầu = ra)
+      const ROLE = { zoom_to_region: "camera", cursor_click: "action", shape_wipe: "transition", circle_reveal: "transition" }[P] || null;
+      const wrapped = `${head}
+  var __res = (function () {${body}
+  })();
+  var __ls = [];
+  for (var mi = 0; mi < made.length; mi++) __ls.push(c.layer(made[mi]));
+  if (__res.layer) __ls.push(c.layer(__res.layer));
+  for (var li = 0; li < __ls.length; li++) {
+    var LL = __ls[li];
+    __walkProps(LL, function (p) {
+      if (!p.numKeys || p.matchName === "ADBE Marker") return;
+      for (var k = 1; k <= p.numKeys; k++) {
+        if (__keyLabelOf(p, k)) continue;
+        var role = ${L(ROLE)};
+        if (!role) role = (k <= 2 && p.numKeys > 1) ? "in" : (k === p.numKeys && __valEq(p.keyValue(k), p.keyValue(1)) ? "out" : (k === p.numKeys - 1 && p.numKeys > 3 && __valEq(p.keyValue(p.numKeys), p.keyValue(1)) ? "out" : "action"));
+        __setKeyRole(p, k, role);
+      }
+    }, 8);
+  }
+  return __res;`;
+      return text(await runJsx(wrapped, { undoName: `Claude: ${P}` }));
     }
   );
 }

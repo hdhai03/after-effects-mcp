@@ -16,7 +16,6 @@ const eq = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), JSON.par
 const P = (layer, ...p) => p.reduce((g, k) => g.property(k), layer);
 const near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) < e, `${a} ≉ ${b}`);
 // Chạy expression (cú pháp JS) tại thời điểm t: giá trị là biểu thức cuối cùng
-const evalExpr = (expr, t) => new Function("time", "return eval(arguments[1])")(t, expr);
 let passed = 0;
 async function test(name, fn) {
   const ae = createAe();
@@ -43,18 +42,33 @@ await test("knowledge: list có 4 chủ đề sẵn, add lưu file người dùn
   await assert.rejects(call("ae_knowledge", { action: "read", topic: "khong-co" }), /Không có chủ đề/);
 });
 
-await test("counter: expression chạy từ from tới to, có dấu phân cách và prefix/suffix", async ({ comp, call }) => {
+// Giá trị slider tại thời điểm t: nội suy tuyến tính giữa key (đủ để kiểm tra expression đọc đúng slider)
+const sliderAt = (layer, name, t) => {
+  const p = P(layer, "ADBE Effect Parade").children.find((g) => g.name === name).property("ADBE Slider Control-0001");
+  const k = p.keys;
+  if (t <= k[0].time) return k[0].value;
+  if (t >= k[k.length - 1].time) return k[k.length - 1].value;
+  const i = k.findIndex((x) => x.time > t) - 1, f = (t - k[i].time) / (k[i + 1].time - k[i].time);
+  return k[i].value + (k[i + 1].value - k[i].value) * f;
+};
+const evalWith = (expr, t, layer) => new Function("time", "effect", "return eval(arguments[2])")(t, (n) => () => sliderAt(layer, n, t), expr);
+
+await test("counter: số chạy bằng keyframe trên Slider 'Value' (easing ở key), expression chỉ định dạng", async ({ comp, call }) => {
   await call("ae_motion_pattern", { pattern: "counter", from: 0, to: 12500, prefix: "$", suffix: "+", start: 1, duration: 2 });
-  const expr = P(byName(comp, "Counter"), "ADBE Text Properties", "ADBE Text Document").expression;
-  eq([evalExpr(expr, 0), evalExpr(expr, 1), evalExpr(expr, 3), evalExpr(expr, 10)], ["$0+", "$0+", "$12,500+", "$12,500+"]);
-  const mid = Number(evalExpr(expr, 2).replace(/[$+,]/g, ""));
-  assert.ok(mid > 6250, "easeOutExpo: nửa thời gian đã quá nửa giá trị");
+  const l = byName(comp, "Counter");
+  const sl = P(l, "ADBE Effect Parade").children.find((g) => g.name === "Value").property("ADBE Slider Control-0001");
+  eq(sl.keys.map((k) => [k.time, k.value]), [[1, 0], [3, 12500]]);
+  assert.equal(sl.keys[0].outType, 6613 /* BEZIER */);
+  eq(sl.keys.map((k) => k.label), [9, 9], "lớp Vào (xanh lá)");
+  const expr = P(l, "ADBE Text Properties", "ADBE Text Document").expression;
+  eq([evalWith(expr, 0, l), evalWith(expr, 3, l), evalWith(expr, 2, l)], ["$0+", "$12,500+", "$6,250+"]);
 });
 
-await test("typing: gõ dần từng ký tự rồi con trỏ nhấp nháy", async ({ comp, call }) => {
+await test("typing: số ký tự là keyframe trên Slider 'Characters', con trỏ nhấp nháy", async ({ comp, call }) => {
   await call("ae_motion_pattern", { pattern: "typing", text: "Hello", duration: 1 });
-  const expr = P(byName(comp, "Typing"), "ADBE Text Properties", "ADBE Text Document").expression;
-  eq([evalExpr(expr, 0), evalExpr(expr, 0.4), evalExpr(expr, 1.2), evalExpr(expr, 1.6)], ["|", "He|", "Hello|", "Hello "]);
+  const l = byName(comp, "Typing");
+  const expr = P(l, "ADBE Text Properties", "ADBE Text Document").expression;
+  eq([evalWith(expr, 0, l), evalWith(expr, 0.4, l), evalWith(expr, 1.2, l), evalWith(expr, 1.6, l)], ["|", "He|", "Hello|", "Hello "]);
 });
 
 await test("bar_chart: cột cao theo tỉ lệ, scale Y 0→100 lệch nhịp, có nhãn", async ({ comp, call }) => {
@@ -103,7 +117,7 @@ await test("toast + checklist + callout: tạo đủ layer, gắn parent, vẽ n
   eq(tp.keys[1].value, tp.keys[2].value);
   await call("ae_motion_pattern", { pattern: "checklist", items: ["Nhanh", "Gọn"], stagger: 0.3 });
   const trim = P(byName(comp, "Tick 2"), "ADBE Root Vectors Group", "ADBE Vector Filter - Trim", "ADBE Vector Trim End");
-  eq(trim.keys.map((k) => [Math.round(k.time * 100) / 100, k.value]), [[0.48, 0], [0.73, 100]]);
+  eq(trim.keys.map((k) => [Math.round(k.time * 100) / 100, k.value]), [[0.47, 0], [0.73, 100]]); // key đã làm tròn vào frame (30fps)
   await call("ae_motion_pattern", { pattern: "callout", region: [100, 100, 200, 50], text: "Mới" });
   assert.ok(byName(comp, "Callout box") && byName(comp, "Callout line") && byName(comp, "Callout label"));
 });

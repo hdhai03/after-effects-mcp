@@ -71,6 +71,13 @@ export class Prop {
   }
   keyInTemporalEase(i) { return this._k(i).inEase; }
   keyOutTemporalEase(i) { return this._k(i).outEase; }
+  keyLabel(i) { return this._k(i).label || 0; }
+  setLabelAtKey(i, lb) { if (!(lb >= 0 && lb <= 16)) throw new Error("nhãn 0–16"); this._k(i).label = lb; }
+  keySelected(i) { return !!this._k(i).selected; }
+  setSelectedAtKey(i, v) { this._k(i).selected = !!v; }
+  setSpatialTangentsAtKey(i, inT, outT = inT) { const k = this._k(i); k.inTan = clone(inT); k.outTan = clone(outT); }
+  keyInSpatialTangent(i) { return clone(this._k(i).inTan || [0, 0, 0]); }
+  keyOutSpatialTangent(i) { return clone(this._k(i).outTan || [0, 0, 0]); }
 }
 
 export class Group {
@@ -98,6 +105,7 @@ export class Group {
 }
 
 const FACTORY = {
+  "ADBE Slider Control": () => new Group("Slider Control", "ADBE Slider Control", [new Prop("Slider", "ADBE Slider Control-0001", 0)]),
   "ADBE Gaussian Blur 2": () => new Group("Gaussian Blur", "ADBE Gaussian Blur 2", [new Prop("Blurriness", "ADBE Gaussian Blur 2-0001", 0), new Prop("Blur Dimensions", "ADBE Gaussian Blur 2-0002", 1)]),
   "ADBE Linear Wipe": () => new Group("Linear Wipe", "ADBE Linear Wipe", [new Prop("Transition Completion", "ADBE Linear Wipe-0001", 0), new Prop("Wipe Angle", "ADBE Linear Wipe-0002", 90), new Prop("Feather", "ADBE Linear Wipe-0003", 0)]),
   "ADBE Glo2": () => new Group("Glow", "ADBE Glo2", [new Prop("Glow Threshold", "ADBE Glo2-0002", 60), new Prop("Glow Intensity", "ADBE Glo2-0004", 1)]),
@@ -113,7 +121,8 @@ const FACTORY = {
   },
   "ADBE Text Animator": () => new Group("Animator 1", "ADBE Text Animator", [new Group("Properties", "ADBE Text Animator Properties"), new Group("Selectors", "ADBE Text Selectors", [], true)]),
   "ADBE Text Opacity": () => new Prop("Opacity", "ADBE Text Opacity", 100),
-  "ADBE Text Selector": () => new Group("Range Selector 1", "ADBE Text Selector", [new Prop("Start", "ADBE Text Percent Start", 0), new Prop("End", "ADBE Text Percent End", 100)]),
+  "ADBE Text Selector": () => new Group("Range Selector 1", "ADBE Text Selector", [new Prop("Start", "ADBE Text Percent Start", 0), new Prop("End", "ADBE Text Percent End", 100), new Prop("Offset", "ADBE Text Percent Offset", 0),
+    new Group("Advanced", "ADBE Text Range Advanced", [new Prop("Units", "ADBE Text Range Units", 1), new Prop("Based On", "ADBE Text Range Type2", 1), new Prop("Mode", "ADBE Text Selector Mode", 1), new Prop("Amount", "ADBE Text Selector Max Amount", 100), new Prop("Shape", "ADBE Text Range Shape", 1), new Prop("Smoothness", "ADBE Text Selector Smoothness", 100), new Prop("Ease High", "ADBE Text Levels Max Ease", 0), new Prop("Ease Low", "ADBE Text Levels Min Ease", 0), new Prop("Randomize Order", "ADBE Text Randomize Order", 0)])]),
   "ADBE Text Position 3D": () => new Prop("Position", "ADBE Text Position 3D", [0, 0, 0], PropertyValueType.ThreeD_SPATIAL, { spatial: true }),
   "ADBE Text Scale 3D": () => new Prop("Scale", "ADBE Text Scale 3D", [100, 100, 100], PropertyValueType.ThreeD),
   "ADBE Text Blur": () => new Prop("Blur", "ADBE Text Blur", [0, 0], PropertyValueType.TwoD),
@@ -192,7 +201,17 @@ class Camera extends Layer {
 
 function* allProps(g) { for (const c of g.children || []) { if (c instanceof Prop) yield c; else yield* allProps(c); } }
 
+let PNGjs = null;
+function encodeGray({ w, h, data }) {
+  const png = new PNGjs({ width: w, height: h });
+  for (let i = 0; i < w * h; i++) { const v = Math.max(0, Math.min(255, Math.round(data[i]))); png.data[4 * i] = png.data[4 * i + 1] = png.data[4 * i + 2] = v; png.data[4 * i + 3] = 255; }
+  return PNGjs.sync.write(png);
+}
+
+export async function loadPng() { if (!PNGjs) PNGjs = (await import("pngjs")).PNG; }
+
 export function createAe() {
+  let frameSource = null;
   const commands = [];
   const items = [];
   const ctx = {
@@ -232,7 +251,13 @@ export function createAe() {
       get selectedLayers() { return this.layers.filter((l) => l.selected); },
       selectedProperties: [],
       openInViewer() {},
-      saveFrameToPng(t, file) { this.savedFrames.push(t); setTimeout(() => fs.writeFileSync(file.fsName, PNG), 5); },
+      saveFrameToPng(t, file) {
+        this.savedFrames.push(t);
+        // test có thể cấp ảnh thật cho từng frame: ae.setFrameSource((comp, t) => ({ w, h, data /* xám 0–255 */ }))
+        const img = frameSource && frameSource(this, t);
+        const buf = img ? encodeGray(img) : PNG;
+        setTimeout(() => fs.writeFileSync(file.fsName, buf), 5);
+      },
       savedFrames: [],
       remove() { items.splice(items.indexOf(this), 1); },
       // Nhân bản: dựng lại bằng hàm _build mà test đăng ký (mô phỏng comp.duplicate())
@@ -258,5 +283,5 @@ export function createAe() {
   for (const c of items) for (const l of c.layers) for (const p of allProps(l)) if (Array.isArray(p.value)) p.value = clone(p.value);
   /** Chạy một đoạn thân JSX như runJsx thật (runtime + bọc lỗi) và trả về kết quả. */
   const runJsx = async (body) => unwrapResult(JSON.parse(vm.runInContext(buildScript(RUNTIME, body, { undoName: null }), ctx)));
-  return { comp, items, makeComp, addLayer, runJsx, commands, ctx };
+  return { comp, items, makeComp, addLayer, runJsx, commands, ctx, setFrameSource: (fn) => { frameSource = fn; } };
 }

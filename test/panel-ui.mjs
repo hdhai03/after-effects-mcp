@@ -106,8 +106,10 @@ await page.addInitScript(() => {
 
 await page.goto("http://panel.local/index.html");
 await page.waitForSelector("#selection .chip");
-const chips = await page.$$eval("#selection .chip:not(.learn)", (els) => els.map((e) => e.textContent));
+const chips = await page.$$eval("#selection .chip:not(.learn):not(.tool)", (els) => els.map((e) => e.textContent));
 assert.deepEqual(chips, ["@Title/Glow", "@BG"]);
+const tools = await page.$$eval("#selection .chip.tool", (els) => els.map((e) => e.textContent));
+assert.deepEqual(tools, ["🎨 Tô màu lớp", "🧹 Dọn keyframe"]);
 
 // Gõ @ → chọn từ danh sách gợi ý
 await page.click("#input");

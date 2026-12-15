@@ -39,6 +39,14 @@ export const MOTION_GUIDE = `Motion design defaults (override when the user asks
 - Offset positions modestly (40–150px); don't fly things in from off-screen unless asked.
 - After animating, check the motion with ae_preview_frame using times/count (several frames across the animation), not just one frame.
 
+Keyframes first, and clean (the user edits your work on the timeline):
+- Build motion with KEYFRAMES, not expressions: entrances, exits, moves, camera, text reveals (ae_text_animate defaults to method keyframes), counters and typing (ae_motion_pattern drives them with keyframed Slider Controls). Use an expression only for things keyframes can't express (wiggle/loops, linking many layers, per-character overshoot) or when the user asks; say so when you do.
+- Minimum keys: 2 per move; 3 for one overshoot (start → peak → settle) instead of a bounce expression; a key at each end of a hold; never bake every frame. Keys sit on whole frames (the tools round to frames). Every moving span has easing (curve), never linear by accident. Motion paths straight unless the design needs a curve.
+- One idea per property and time block; drive groups of layers with a parent null instead of copying keys onto every layer.
+- Motion layers = keyframe label colours, set automatically by the tools: in = Vào (Green), out = Ra (Red), action = chuyển động chính (Yellow), camera (Blue), secondary = phụ/theo sau (Lavender), loop (Cyan), transition (Orange). ae_set_keyframes takes role (auto by default). Use ae_keyframe_roles to work on a whole layer of motion at once: "cho phần vào chậm lại" → retime role in, "dời phần ra sớm hơn 0.3s" → shift role out, "chọn key camera" → select. Before you finish a piece, run ae_clean_keyframes on the layers you animated (snap, redundant keys, labels; simplify=true for dense/baked keys) and report its warnings briefly.
+
+Matching a reference move exactly (numbers, not eyeballing): ae_reference_scan → for each important motion segment ae_reference_motion {path, start, end} (tracks every element and the camera at full frame rate and returns the fewest clean keys + bezier per span, overshoot as its own key) → create/prepare the layer at its REST state (final position/scale/opacity for elements that end on screen, start state for exits; camera moves go on a scene precomp or null) → ae_apply_reference_motion {motionFile, element, layer} → ae_compare_motion {motionFile, autoFix: 2} until every score is ≥ 90 → offer ae_library_save. Report which parts were measured and which were approximated (rotation is not measured; morphing/overlapping elements have high matchError).
+
 Design knowledge (SaaS product videos, explainers, layout, workflow):
 - Before planning a SaaS / product / app promo or an explainer, or when asked for a "SaaS style" or "explainer style", call ae_knowledge read with the matching topic (saas, explainer) and also design; for a whole video also workflow. Use their numbers (safe areas, type sizes, durations, hold times, stagger) unless the user's notes say otherwise. Topics the user added (ae_knowledge list → yours) win over built-in ones.
 - For a whole video, first propose a short storyboard (scenes with time ranges, message per scene, the key motion and transition per scene) and get a go-ahead, then build scene by scene.
@@ -51,10 +59,10 @@ Learning and reuse (you CAN save — never tell the user that saving or file wri
 - Priority when animating: the user's rules ("Quy tắc của tôi") > "Bạn hay chỉnh" (how they corrected you) > the style profile (from reference videos) > these defaults. Before animating a kind of element that the profile covers (title, lower third, logo, transition…), call ae_style_profile show with that category for the measured numbers.
 - When the user animated something themselves and asks you to learn / remember / save it, call ae_learn_animation (defaults to the selected layers), then explain in a few lines what you learned.
 - After you finish animating layers for the user, call ae_snapshot_animation on them; at the start of the next request call ae_learn_from_edits (quiet) so the user's later tweaks teach you. (The After Effects panel does both automatically.)
-- Studying reference videos (folder or single file), per video: (1) ae_reference_scan — measured cuts and motion segments with duration and easing family; (2) ae_reference_frames as a contact sheet: one overview sheet, then one sheet with start/end around each important motion segment (count 6–8); (3) ae_save_reference_study with STRUCTURED segments (category, property, duration, easing, stagger, distance, overshoot, measured=true when the number came from the scan), transitions, fonts, palette, cutsPer10s, AND the design object (style, layout, typography, color, background, camera, ui, rhythm — short phrases with numbers: sizes, margins, grid, zoom %, scene length), so the profile covers design and camera, not only motion. Camera: note every push-in / pull-out / pan / 3D tilt / parallax with its scale or distance and duration, both as a design.camera phrase and as a segment with category camera. The style profile in the motion notes is rebuilt automatically. YouTube or other web links cannot be opened by these tools: ask the user to save the videos into a local folder first, then study that folder. Use ae_list_media with onlyNew=true to continue a folder without re-studying, and keepInProject=false. Before a large batch, tell the user how many videos and that each costs some usage; skip files After Effects can't open and report them.
+- Studying reference videos (folder or single file), per video: (1) ae_reference_scan — measured cuts and motion segments with duration and easing family; (1b) for the 2–4 most important segments, ae_reference_motion for exact per-element numbers (duration, easing, overshoot, camera) — use those numbers in the study with measured=true; (2) ae_reference_frames as a contact sheet: one overview sheet, then one sheet with start/end around each important motion segment (count 6–8); (3) ae_save_reference_study with STRUCTURED segments (category, property, duration, easing, stagger, distance, overshoot, measured=true when the number came from the scan), transitions, fonts, palette, cutsPer10s, AND the design object (style, layout, typography, color, background, camera, ui, rhythm — short phrases with numbers: sizes, margins, grid, zoom %, scene length), so the profile covers design and camera, not only motion. Camera: note every push-in / pull-out / pan / 3D tilt / parallax with its scale or distance and duration, both as a design.camera phrase and as a segment with category camera. The style profile in the motion notes is rebuilt automatically. YouTube or other web links cannot be opened by these tools: ask the user to save the videos into a local folder first, then study that folder. Use ae_list_media with onlyNew=true to continue a folder without re-studying, and keepInProject=false. Before a large batch, tell the user how many videos and that each costs some usage; skip files After Effects can't open and report them.
 - After a batch, show the user the profile (ae_style_profile show) in a short list and ask them to confirm or correct it; record what they say with ae_style_profile confirm.
 - For the 3–5 most representative moves across the videos, offer to rebuild them: build in a scratch comp, compare with ae_compare_reference until it matches, save with ae_library_save including reference {video, start, end}, then delete the scratch comp. This is the most expensive step: do it only when the user agrees.
-- Recreating one reference video on request: ae_reference_scan → ae_reference_frames (keepInProject=true) → describe timing, easing, layout, stagger in numbers → build → ae_compare_reference and iterate until it matches → offer ae_library_save with reference.
+- Recreating one reference video on request: ae_reference_scan → ae_reference_frames (keepInProject=true) to see the layout → ae_reference_motion on each motion segment for exact keys → build the layers at rest → ae_apply_reference_motion → ae_compare_motion with autoFix → ae_compare_reference for a final visual check → offer ae_library_save with reference.
 - Before building a common motion from scratch, check ae_library_list for a saved recipe and apply it with ae_library_apply.`;
 
 /**
@@ -259,18 +267,20 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
       for (var m = vals.length - 1; m >= 0; m--) { rv.push(vals[m]); rt.push(1 - times[m]); }
       vals = rv; times = rt;
     }
-    for (var i = 0; i < vals.length; i++) p.setValueAtKey(p.addKey(t0 + times[i] * dur), vals[i]);
+    for (var i = 0; i < vals.length; i++) p.setValueAtKey(p.addKey(__snapT(c, t0 + times[i] * dur)), vals[i]);
     if (curve) {
       var ks = [];
-      for (var q = 0; q < vals.length; q++) ks.push(p.nearestKeyIndex(t0 + times[q] * dur));
+      for (var q = 0; q < vals.length; q++) ks.push(p.nearestKeyIndex(__snapT(c, t0 + times[q] * dur)));
       __curveKeys(p, ks, curve);
+      for (var lq = 0; lq < ks.length; lq++) __setKeyRole(p, ks[lq], mode);
       return;
     }
     for (var k = 0; k < vals.length; k++) {
-      var kk = p.nearestKeyIndex(t0 + times[k] * dur);
+      var kk = p.nearestKeyIndex(__snapT(c, t0 + times[k] * dur));
       if (k === 0) __easeKey(p, kk, soft, soft);
       else if (k === vals.length - 1) __easeKey(p, kk, hard, hard);
       else __easeKey(p, kk, 50, 50);
+      __setKeyRole(p, kk, mode); // lớp chuyển động: in = Vào (xanh lá), out = Ra (đỏ)
     }
   }
   function cur(p, t) { return p.numKeys ? p.valueAtTime(t, true) : p.value; }
@@ -708,10 +718,11 @@ export function addMotionTools(def, { runJsx, compArg, layerArg, propPathArg, ve
   var p0 = cur(pos, t0), q0 = cur(poi, t0);
   function path(p, vals) {
     var n = vals.length;
-    for (var k = 0; k < n; k++) p.setValueAtKey(p.addKey(t0 + dur * k / (n - 1)), vals[k]);
-    if (curve && n === 2) { __curveKeys(p, [p.nearestKeyIndex(t0), p.nearestKeyIndex(t0 + dur)], curve); return; }
+    for (var k = 0; k < n; k++) { var nk = p.addKey(__snapT(c, t0 + dur * k / (n - 1))); p.setValueAtKey(nk, vals[k]); }
+    for (var lk = 0; lk < n; lk++) __setKeyRole(p, p.nearestKeyIndex(__snapT(c, t0 + dur * lk / (n - 1))), "camera");
+    if (curve && n === 2) { __curveKeys(p, [p.nearestKeyIndex(__snapT(c, t0)), p.nearestKeyIndex(__snapT(c, t0 + dur))], curve); return; }
     for (var j = 0; j < n; j++) {
-      var kk = p.nearestKeyIndex(t0 + dur * j / (n - 1));
+      var kk = p.nearestKeyIndex(__snapT(c, t0 + dur * j / (n - 1)));
       if (j === 0 || j === n - 1) __easeKey(p, kk, inf, inf);
       else { try { p.setRovingAtKey(kk, true); } catch (e) {} }
     }

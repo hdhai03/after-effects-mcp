@@ -292,6 +292,24 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
     an = txt.property("ADBE Text Properties").property("ADBE Text Animators").property(2);
     an.property("ADBE Text Selectors").property(1).property("ADBE Text Percent Start").setValue(50); return "ok";
   });
+  check("Range Selector nâng cao: Offset, Shape Ramp, Based On (ae_text_animate keyframes)", function () {
+    var an = txt.property("ADBE Text Properties").property("ADBE Text Animators").property(2);
+    var rs = an.property("ADBE Text Selectors").property(1), adv = rs.property("ADBE Text Range Advanced");
+    adv.property("ADBE Text Range Shape").setValue(2); adv.property("ADBE Text Range Type2").setValue(2); adv.property("ADBE Text Range Units").setValue(1);
+    rs.property("ADBE Text Percent Offset").setValueAtTime(0, -50); return "ok";
+  });
+  check("Màu nhãn keyframe (lớp chuyển động, AE 22.6+)", function () {
+    var p = sol.property("ADBE Transform Group").property("ADBE Position");
+    p.setLabelAtKey(1, 9); return "nhãn key 1 = " + p.keyLabel(1);
+  });
+  check("Slider Control + keyframe (counter / typing)", function () {
+    var fx = sol.property("ADBE Effect Parade").addProperty("ADBE Slider Control");
+    sol.property("ADBE Effect Parade").property(fx.propertyIndex).property("ADBE Slider Control-0001").setValueAtTime(0, 5); return "ok";
+  });
+  check("Marker có thời lượng + màu", function () {
+    var mv = new MarkerValue("in"); mv.duration = 0.5; mv.label = 9;
+    sol.property("ADBE Marker").setValueAtTime(0.2, mv); return "ok";
+  });
   check("Lệnh menu Convert Audio to Keyframes (ae_audio_react)", function () {
     var id = app.findMenuCommandId("Convert Audio to Keyframes");
     if (!id) throw new Error("không tìm thấy — AE không chạy tiếng Anh? ae_audio_react sẽ không dùng được");
@@ -976,7 +994,7 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
   };
   def(
     "ae_text_animate",
-    "Animate chữ theo từng ký tự / từ / dòng bằng text animator chuyên nghiệp (Expression Selector + đường cong chính xác): fade, rise, drop, slide, scale, pop (overshoot), blur, rotate. order: forward (trái→phải), reverse, center (từ giữa ra), random. stagger = độ lệch giữa các đơn vị (giây). Mỗi lần gọi thêm một animator tên 'Claude Text …'.",
+    "Animate chữ theo từng ký tự / từ / dòng bằng text animator: fade, rise, drop, slide, scale, pop (overshoot), blur, rotate. order: forward (trái→phải), reverse, center (từ giữa ra), random. stagger = độ lệch giữa các đơn vị (giây). method keyframes (mặc định, sạch & sửa được trên timeline): Range Selector dạng Ramp, KEYFRAME Offset có đường cong; expression: Expression Selector, đường cong chính xác cho từng ký tự (dùng cho center, hoặc khi cần pop có overshoot từng ký tự). Mỗi lần gọi thêm một animator tên 'Claude Text …'.",
     {
       comp: compArg,
       layers: layerList,
@@ -989,8 +1007,11 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
       stagger: z.number().min(0).optional().describe("giây; mặc định 0.03 ký tự, 0.08 từ, 0.15 dòng"),
       distance: z.number().default(40),
       curve: curveArg,
+      method: z.enum(["keyframes", "expression"]).default("keyframes"),
     },
     async (a) => {
+      // overshoot từng ký tự (pop) và thứ tự từ giữa ra chỉ làm được bằng expression
+      const useKeys = a.method === "keyframes" && a.order !== "center" && a.preset !== "pop";
       const curveName = a.curve ?? (a.preset === "pop" ? (a.mode === "in" ? "easeOutBack" : "easeInBack") : a.mode === "in" ? "easeOutCubic" : "easeInCubic");
       const c = resolveCurve(curveName);
       const st = a.stagger ?? { characters: 0.03, words: 0.08, lines: 0.15 }[a.by];
@@ -1026,6 +1047,32 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
     for (var j = 0; j < props.length; j++) {
       var pr = ap.property(props[j][0]), v = props[j][1];
       try { pr.setValue(v); } catch (e) { if (v instanceof Array) pr.setValue(v.length === 3 ? [v[0], v[1]] : [v[0], v[1], 0]); else throw e; }
+    }
+    var method = "expression";
+    if (${L(useKeys)}) {
+      // Range Selector dạng ramp, keyframe Offset: mỗi đơn vị chuyển trạng thái khi dải ramp quét qua
+      l.property("ADBE Text Properties").property("ADBE Text Animators").property(ai).property("ADBE Text Selectors").addProperty("ADBE Text Selector");
+      var rs = l.property("ADBE Text Properties").property("ADBE Text Animators").property(ai).property("ADBE Text Selectors").property(1);
+      var adv = rs.property("ADBE Text Range Advanced");
+      adv.property("ADBE Text Range Units").setValue(1);
+      adv.property("ADBE Text Range Type2").setValue(${basedOn});
+      if (${L(a.order)} === "random") adv.property("ADBE Text Randomize Order").setValue(1);
+      // in: ẩn → hiện; xuôi = Ramp Up quét -w → 100; ngược = Ramp Down quét 100 → -w; out thì đổi dạng ramp
+      var fwd = ${L(a.order)} !== "reverse", isIn = ${L(a.mode)} === "in";
+      var shape = (fwd === isIn) ? 2 : 3;
+      adv.property("ADBE Text Range Shape").setValue(shape);
+      var w = units > 1 ? Math.min(100, 100 * ${a.duration} / Math.max(0.001, (units - 1) * ${st})) : 100;
+      rs.property("ADBE Text Percent Start").setValue(0);
+      rs.property("ADBE Text Percent End").setValue(w);
+      var off = rs.property("ADBE Text Percent Offset");
+      var o0 = fwd ? -w : 100, o1 = fwd ? 100 : -w;
+      var k0 = off.addKey(__snapT(c, t0)); off.setValueAtKey(k0, o0);
+      var k1 = off.addKey(__snapT(c, t0 + total)); off.setValueAtKey(k1, o1);
+      __curveSegment(off, off.nearestKeyIndex(__snapT(c, t0)), off.nearestKeyIndex(__snapT(c, t0 + total)), ${L(resolveCurve(a.curve ?? "easeInOutSine"))});
+      __setKeyRole(off, off.nearestKeyIndex(__snapT(c, t0)), ${L(a.mode)}); __setKeyRole(off, off.nearestKeyIndex(__snapT(c, t0 + total)), ${L(a.mode)});
+      method = "keyframes";
+      out.push({ layer: l.name, animator: "Claude Text " + ${L(`${a.preset} ${a.mode}`)}, method: method, units: units, rampWidth: Math.round(w), from: Math.round(t0 * 1000) / 1000, to: Math.round((t0 + total) * 1000) / 1000 });
+      continue;
     }
     l.property("ADBE Text Properties").property("ADBE Text Animators").property(ai).property("ADBE Text Selectors").addProperty("ADBE Text Expressible Selector");
     var sel = l.property("ADBE Text Properties").property("ADBE Text Animators").property(ai).property("ADBE Text Selectors").property(1);

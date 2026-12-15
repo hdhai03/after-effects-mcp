@@ -372,7 +372,53 @@ function renderSelection(sel) {
     learn.textContent = "✦ Học animation này";
     learn.addEventListener("click", () => learnSelection(sel));
     selBar.appendChild(learn);
+    // Keyframe sạch + lớp chuyển động: chạy thẳng trong AE, không tốn lượt chat
+    const roles = document.createElement("button");
+    roles.className = "chip tool";
+    roles.title = "Tô màu keyframe theo lớp chuyển động: Vào (xanh lá), Ra (đỏ), Chính (vàng), Camera (xanh dương)… — chỉ key chưa có màu";
+    roles.textContent = "🎨 Tô màu lớp";
+    roles.addEventListener("click", () => quickTool(roles, "ae_keyframe_roles", { action: "auto", layers: sel.layers.map((l) => l.index) }, (r) => {
+      const n = {};
+      for (const l of r.layers || []) for (const [k, v] of Object.entries(l.labeled || {})) n[k] = (n[k] || 0) + v;
+      return Object.keys(n).length ? "Đã tô: " + Object.entries(n).map(([k, v]) => `${ROLE_VI[k] || k} ${v}`).join(", ") : "Không có key nào chưa tô màu";
+    }));
+    selBar.appendChild(roles);
+    const clean = document.createElement("button");
+    clean.className = "chip tool";
+    clean.title = "Dọn keyframe: về đúng frame, bỏ key thừa, rút gọn key dày (bake), tô màu lớp";
+    clean.textContent = "🧹 Dọn keyframe";
+    clean.addEventListener("click", () => quickTool(clean, "ae_clean_keyframes", { layers: sel.layers.map((l) => l.index), simplify: true }, (r) => {
+      const ls = r.layers || [];
+      const sum = (k) => ls.reduce((s, l) => s + (l[k] || 0), 0);
+      const simp = (r.simplified || []).map((x) => `${x.property} ${x.keysBefore}→${x.keysAfter} key`);
+      const warn = ls.flatMap((l) => l.warnings || []);
+      return [`Về đúng frame ${sum("snapped")}, bỏ ${sum("removed")} key thừa`, simp.length ? "rút gọn: " + simp.join(", ") : "", warn.length ? "⚠ " + warn.slice(0, 3).join("; ") : ""].filter(Boolean).join(" · ");
+    }));
+    selBar.appendChild(clean);
   }
+}
+
+const ROLE_VI = { in: "Vào", out: "Ra", action: "Chính", camera: "Camera", secondary: "Phụ", loop: "Lặp", transition: "Chuyển cảnh" };
+async function quickTool(btn, name, args, summarize) {
+  if (busy || btn.disabled) return;
+  if (settings.readOnly) { addNote("Đang ở chế độ chỉ đọc."); return; }
+  btn.disabled = true;
+  try {
+    const t = toolByName(name);
+    const res = await t.handler(args);
+    const r = JSON.parse(res.content[0].text);
+    addNote(summarize(r));
+  } catch (e) {
+    addNote("Lỗi: " + (e.message || e));
+  } finally { btn.disabled = false; }
+}
+function addNote(textMsg) {
+  log.querySelector(".empty")?.remove();
+  const el = document.createElement("div");
+  el.className = "msg note";
+  el.textContent = textMsg;
+  log.appendChild(el);
+  scrollDown();
 }
 
 function learnSelection(sel) {
@@ -493,7 +539,7 @@ setInterval(() => checkForUpdate(false), 6 * 3600 * 1000);
 
 // ---------- Tự chụp lại animation Claude vừa làm (để học khi người dùng chỉnh lại) ----------
 const toolByName = (n) => allTools.find((t) => t.name === n);
-const ANIM_TOOLS = new Set(["ae_set_keyframes", "ae_animate", "ae_edit_keyframes", "ae_library_apply", "ae_copy_animation"]);
+const ANIM_TOOLS = new Set(["ae_set_keyframes", "ae_animate", "ae_edit_keyframes", "ae_library_apply", "ae_copy_animation", "ae_apply_reference_motion"]);
 let animated = new Map(); // comp → Set(layer)
 
 function noteAnimated(ev) {

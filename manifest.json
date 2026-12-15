@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "after-effects-mcp",
   "display_name": "After Effects MCP",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "description": "Cho Claude điều khiển Adobe After Effects trên macOS: comp, layer, keyframe với easing chính xác, animate chữ, shape, camera, học từ video ref, thư viện công thức, render.",
   "author": {
     "name": "Hoàng Đức Hải"
@@ -247,6 +247,26 @@
     {
       "name": "ae_motion_pattern",
       "description": "Mẫu chuyển động SaaS/explainer dựng sẵn: số đếm, biểu đồ, zoom UI, con trỏ click, callout, toast, gõ chữ, checklist, khung trình duyệt, chuyển cảnh"
+    },
+    {
+      "name": "ae_reference_motion",
+      "description": "Đo chính xác chuyển động từng phần tử / camera trong video ref → keyframe sạch"
+    },
+    {
+      "name": "ae_apply_reference_motion",
+      "description": "Dựng lại chuyển động đo được thành keyframe sạch trên layer"
+    },
+    {
+      "name": "ae_compare_motion",
+      "description": "So bản dựng với ref bằng số (thời điểm, thời lượng, biên độ, đường cong) và tự chỉnh"
+    },
+    {
+      "name": "ae_keyframe_roles",
+      "description": "Quản lý keyframe theo lớp chuyển động bằng màu nhãn (vào, ra, chính, camera…)"
+    },
+    {
+      "name": "ae_clean_keyframes",
+      "description": "Dọn keyframe: đúng frame, bỏ key thừa, rút gọn key dày, tô màu lớp"
     },
     {
       "name": "ae_run_jsx",

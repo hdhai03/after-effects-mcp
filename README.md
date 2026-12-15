@@ -44,7 +44,7 @@ Mọi thay đổi Claude làm đều là một bước Undo (Cmd/Ctrl+Z).
 claude mcp add after-effects -- node "$(pwd)/server/index.js"
 ```
 
-## Tool (57)
+## Tool (62)
 | Nhóm | Tool |
 |---|---|
 | **Đọc** | `ae_get_project_info` · `ae_describe_comp` · `ae_get_selection` · `ae_get_layer_properties` · `ae_get_keyframes` |
@@ -52,11 +52,15 @@ claude mcp add after-effects -- node "$(pwd)/server/index.js"
 | **Animate** | `ae_animate` (motion dựng sẵn) · `ae_text_animate` (chữ theo ký tự/từ/dòng) · `ae_camera_move` · `ae_set_keyframes` · `ae_edit_keyframes` · `ae_copy_animation` · `ae_set_expression` · `ae_audio_react` · `ae_apply_preset` |
 | **Easing** | tham số `curve` trên các tool keyframe: `easeOutExpo`, `easeInOutCubic`, `easeOutBack`… hoặc `cubic-bezier` [x1,y1,x2,y2] |
 | **Sửa** | `ae_set_property` · `ae_modify_layer` · `ae_layer_action` · `ae_add_effect` · `ae_shape_modifiers` (Trim Paths, Repeater, bo góc) · `ae_gradient` · `ae_find_fonts` |
-| **Học & dùng lại** | `ae_learn_animation` · `ae_reference_scan` + `ae_reference_frames` + `ae_save_reference_study` + `ae_list_media` (học video ref) · `ae_style_profile` · `ae_snapshot_animation` + `ae_learn_from_edits` (học từ cách bạn sửa) · + `ae_compare_reference` (học từ video ref) · `ae_library_save` / `ae_library_list` / `ae_library_apply` (thư viện công thức) · `ae_motion_notes` (ghi chú style của bạn) |
+| **Học & dùng lại** | `ae_reference_motion` + `ae_apply_reference_motion` + `ae_compare_motion` (đo chính xác từng phần tử / camera của video ref → keyframe sạch → so bằng số, tự chỉnh) · `ae_learn_animation` · `ae_reference_scan` + `ae_reference_frames` + `ae_save_reference_study` + `ae_list_media` (học video ref) · `ae_style_profile` · `ae_snapshot_animation` + `ae_learn_from_edits` (học từ cách bạn sửa) · + `ae_compare_reference` (học từ video ref) · `ae_library_save` / `ae_library_list` / `ae_library_apply` (thư viện công thức) · `ae_motion_notes` (ghi chú style của bạn) |
 | **SaaS & explainer** | `ae_motion_pattern` (số đếm, biểu đồ cột, zoom vào UI, con trỏ click, callout, toast, gõ chữ, checklist, khung trình duyệt, chuyển cảnh wipe / vòng tròn) · `ae_knowledge` (kiến thức design, SaaS, explainer, quy trình + kiến thức bạn dạy) |
+| **Keyframe sạch** | `ae_keyframe_roles` (lớp chuyển động theo màu nhãn key: Vào xanh lá, Ra đỏ, Chính vàng, Camera xanh dương…; dời / giãn / chọn cả lớp) · `ae_clean_keyframes` (đúng frame, bỏ key thừa, rút gọn key bake) |
 | **Hàng loạt** | `ae_reframe_comp` (9:16, 1:1, 4:5…) · `ae_data_versions` (nhiều phiên bản từ CSV) · `ae_batch` · `ae_try_change` |
 | **Kiểm tra & xuất** | `ae_self_test` · `ae_preview_frame` · `ae_find_expression_errors` · `ae_undo` · `ae_render` (MP4/MOV/PNG/GIF, chạy nền) · `ae_render_status` · `ae_save_project` |
 | **Tuỳ ý** | `ae_run_jsx` (tắt được) |
+
+## Keyframe sạch & lớp chuyển động
+Claude dựng chuyển động bằng keyframe (không phải expression) để bạn sửa trên timeline: ít key nhất, đúng frame, có easing, overshoot là một key riêng. Mỗi key được tô màu theo lớp chuyển động: **Vào** (xanh lá), **Ra** (đỏ), **Chính** (vàng), **Camera** (xanh dương), **Phụ** (tím nhạt), **Lặp** (xanh ngọc), **Chuyển cảnh** (cam). Nói "cho phần vào chậm lại 20%" hay "dời phần ra sớm 0.3s" là Claude chỉnh cả lớp. Trong panel, chọn layer rồi bấm **🎨 Tô màu lớp** hoặc **🧹 Dọn keyframe** (chạy ngay, không tốn lượt chat).
 
 ## Video SaaS & explainer
 Claude có sẵn bộ kiến thức nghề (vùng an toàn, cỡ chữ, nhịp, cấu trúc kịch bản SaaS/explainer, thông số micro-interaction, các style Stripe/Linear/Apple/Notion…) và đọc nó trước khi lên kế hoạch. Với cả video, Claude đề xuất storyboard trước rồi dựng từng cảnh. Ví dụ: *"làm video SaaS 30s giới thiệu tính năng dashboard từ ảnh chụp màn hình này, style Linear"*.

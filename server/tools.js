@@ -8,6 +8,8 @@ import { execFile } from "child_process";
 import { addMotionTools } from "./tools-motion.js";
 import { resolveCurve, EASING_NAMES } from "./easing.js";
 import { addDesignTools } from "./tools-design.js";
+import { addKeyTools } from "./tools-keys.js";
+import { addRefMotionTools } from "./tools-refmotion.js";
 import { addProTools, startAerenderJob, convertToGif } from "./tools-pro.js";
 import { addFigmaTools } from "./tools-figma.js";
 
@@ -26,7 +28,7 @@ export const READ_ONLY_TOOLS = new Set([
 const NOT_BATCHABLE = new Set([
   "ae_preview_frame", "ae_render", "ae_save_project", "ae_undo", "ae_batch", "ae_try_change", "ae_self_test",
   "ae_reference_frames", "ae_compare_reference", "ae_library_save", "ae_library_list", "ae_motion_notes", "ae_render_status", "ae_learn_animation", "ae_list_media", "ae_save_reference_study",
-  "ae_reference_scan", "ae_style_profile", "ae_snapshot_animation", "ae_learn_from_edits", "ae_figma_import", "ae_knowledge",
+  "ae_reference_scan", "ae_style_profile", "ae_snapshot_animation", "ae_learn_from_edits", "ae_figma_import", "ae_knowledge", "ae_reference_motion", "ae_apply_reference_motion", "ae_compare_motion", "ae_clean_keyframes",
 ]);
 
 /** Lọc danh sách tool theo cấu hình: readOnly chỉ giữ tool đọc; allowRunJsx=false bỏ ae_run_jsx. */
@@ -249,22 +251,27 @@ export function createTools(ctx) {
       influence: z.number().min(0.1).max(100).default(33.33),
       clearExisting: z.boolean().default(false),
       curve: curveArg,
+      role: z.enum(["auto", "none", "in", "out", "action", "camera", "secondary", "loop", "transition"]).default("auto").describe("lớp chuyển động = màu nhãn keyframe (auto: đoán theo giá trị/thời điểm)"),
     },
     (async (a) =>
       text(
         await runJsx(`
     var c = findComp(${L(a.comp)}), l = findLayer(c, ${L(a.layer)});
     var p = findProp(l, ${L(a.propertyPath)});
+    var ROLE = ${L(a.role)};
     var curve = ${L(a.curve === undefined ? null : resolveCurve(a.curve))};
     if (p.propertyType !== PropertyType.PROPERTY || !p.canVaryOverTime) throw new Error("Property '" + p.name + "' không đặt keyframe được.");
     if (${L(a.clearExisting)}) while (p.numKeys > 0) p.removeKey(1);
     var kfs = ${L(a.keyframes)}, mode = ${L(a.easing)}, inf = ${a.influence};
-    for (var i = 0; i < kfs.length; i++) p.setValueAtTime(kfs[i].time, toAeValue(p, kfs[i].value));
+    // key luôn nằm đúng frame (keyframe sạch)
+    for (var i = 0; i < kfs.length; i++) p.setValueAtTime(__snapT(c, kfs[i].time), toAeValue(p, kfs[i].value));
     var idx = [];
-    for (var i = 0; i < kfs.length; i++) idx.push(p.nearestKeyIndex(kfs[i].time));
+    for (var i = 0; i < kfs.length; i++) idx.push(p.nearestKeyIndex(__snapT(c, kfs[i].time)));
     idx.sort(function (x, y) { return x - y; });
     if (curve) __curveKeys(p, idx, curve);
     else for (var i = 0; i < idx.length; i++) __applyEase(p, idx[i], mode, inf);
+    if (ROLE === "auto") __labelProp(l, p, false, undefined, p.keyTime(idx[0]), p.keyTime(idx[idx.length - 1]));
+    else if (ROLE !== "none") for (var r = 0; r < idx.length; r++) __setKeyRole(p, idx[r], ROLE);
     return { property: p.name, numKeys: p.numKeys };
   `)
       )
@@ -689,6 +696,8 @@ export function createTools(ctx) {
   // v1.9: dựng design từ link Figma
   addFigmaTools(def, { runJsx, dryRun: ctx.dryRun });
   addDesignTools(def, { runJsx, compArg, layerArg, curveArg });
+  addKeyTools(def, { runJsx, compArg });
+  addRefMotionTools(def, { runJsx, workDir: ctx.workDir, dryRun: ctx.dryRun, compArg, layerArg });
 
   // 30. Script tuỳ ý
   def(

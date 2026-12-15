@@ -6,6 +6,14 @@ import os from "node:os";
 import path from "node:path";
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-dry-data-")); // ae_motion_notes không ghi vào ~/Documents
 
+// số đo mẫu cho ae_apply_reference_motion / ae_compare_motion
+const fit2 = (a, b) => ({ static: false, keys: [{ t: 1, value: a }, { t: 1.5, value: b }], spans: [{ bezier: [0.16, 1, 0.3, 1], easing: "easeOutExpo" }], overshoot: 0 });
+const motionFile = path.join(dataDir, "m.json");
+fs.writeFileSync(motionFile, JSON.stringify({
+  source: "/x.mp4", refSize: [1920, 1080], fps: 30, window: [0.85, 1.65], dt: 1 / 30, notes: [], applied: { e1: { layer: "Title", offset: 0, timeScale: 1, amplitude: 1, properties: ["position", "opacity"], role: "auto" } },
+  camera: { scale: fit2(100, 110), position: { static: true }, rotation: { static: true } },
+  elements: [{ id: "e1", rest: "end", rect: [100, 100, 300, 80], center: [250, 140], revealFrom: "trái", position: fit2([-80, 0], [0, 0]), scale: { static: true }, opacity: fit2(0, 100), reveal: fit2(0, 100) }],
+}));
 const t = new StdioClientTransport({ command: "node", args: [new URL("../server/index.js", import.meta.url).pathname], env: { ...process.env, AE_DRY_RUN: "1", AE_MCP_DATA_DIR: dataDir } });
 const c = new Client({ name: "t", version: "1" }); await c.connect(t);
 const { tools } = await c.listTools();
@@ -127,6 +135,18 @@ const calls = [
  ["ae_motion_pattern", { pattern: "browser_frame", layer: "Screenshot" }],
  ["ae_motion_pattern", { pattern: "shape_wipe", direction: "left" }],
  ["ae_motion_pattern", { pattern: "circle_reveal", layer: 1, point: [500, 300], curve: "easeOutExpo" }],
+ ["ae_reference_motion", { path: "~/ref.mp4", start: 1, end: 1.6 }],
+ ["ae_keyframe_roles", { action: "auto", markers: true }],
+ ["ae_keyframe_roles", { action: "list", layers: [1] }],
+ ["ae_keyframe_roles", { action: "tag", layers: ["Title"], role: "in", from: 0, to: 1, propertyPath: ["Position"] }],
+ ["ae_keyframe_roles", { action: "select", role: "camera" }],
+ ["ae_keyframe_roles", { action: "shift", role: "out", by: -0.2 }],
+ ["ae_keyframe_roles", { action: "retime", role: "in", factor: 1.2, anchor: "end" }],
+ ["ae_clean_keyframes", { layers: [1], simplify: true }],
+ ["ae_clean_keyframes", { dryRun: true }],
+ ["ae_apply_reference_motion", { motionFile, element: "e1", layer: "Title", role: "in" }],
+ ["ae_apply_reference_motion", { motionFile, element: "camera", layer: "Scene", timeScale: 1.1 }],
+ ["ae_compare_motion", { motionFile }],
  ["ae_run_jsx", { code: "return app.version;" }],
 ];
 

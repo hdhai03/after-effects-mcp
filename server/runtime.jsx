@@ -329,4 +329,68 @@ function __curveKeys(p, keys, c) {
     if (keys[i + 1] === keys[i] + 1) __curveSegment(p, keys[i], keys[i + 1], c);
   }
 }
+
+// ===== Lớp chuyển động: màu nhãn keyframe theo vai trò (AE 22.6+: setLabelAtKey; bản cũ bỏ qua) =====
+var __ROLE_LABEL = { "in": 9, "out": 1, "action": 2, "camera": 8, "secondary": 5, "loop": 14, "transition": 11 };
+function __roleOfLabel(lb) {
+  for (var r in __ROLE_LABEL) if (__ROLE_LABEL[r] === lb) return r;
+  return lb ? "label" + lb : null;
+}
+function __keyLabelOf(p, k) { try { return p.keyLabel(k); } catch (e) { return 0; } }
+function __setKeyRole(p, k, role) {
+  if (!role || !__ROLE_LABEL[role]) return false;
+  try { p.setLabelAtKey(k, __ROLE_LABEL[role]); return true; } catch (e) { return false; }
+}
+// Thời điểm làm tròn vào đúng frame của comp
+function __snapT(c, t) { var fd = c.frameDuration; return Math.round(t / fd) * fd; }
+function __valEq(a, b) {
+  if (a instanceof Array) { for (var i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 1e-6) return false; return true; }
+  if (typeof a === "number") return Math.abs(a - b) <= 1e-6;
+  try { return a.toSource() === b.toSource(); } catch (e) { return a === b; }
+}
+// Đoán vai trò của đoạn giữa key k1 và k2 (k2 = k1 + 1)
+function __autoRole(l, p, k1, k2) {
+  if (l.matchName === "ADBE Camera Layer") return "camera";
+  var mn = p.matchName, v1 = p.keyValue(k1), v2 = p.keyValue(k2);
+  function mag(v) { return v instanceof Array ? Math.max(Math.abs(v[0]), Math.abs(v[1])) : Math.abs(v); }
+  if (typeof v1 === "number" || v1 instanceof Array) {
+    if (mn === "ADBE Opacity" || mn === "ADBE Scale" || mn === "ADBE Vector Trim End" || mn === "ADBE Text Percent Offset") {
+      if (mag(v1) <= 5 && mag(v2) > mag(v1)) return "in";
+      if (mag(v2) <= 5 && mag(v1) > mag(v2)) return "out";
+    }
+  }
+  var t1 = p.keyTime(k1), t2 = p.keyTime(k2);
+  // chuyển động đầu tiên ngay khi layer xuất hiện = vào; cuối cùng sát lúc layer kết thúc = ra
+  if (k1 === 1 && t1 <= l.inPoint + 0.25) return "in";
+  if (k2 === p.numKeys && t2 >= l.outPoint - 0.5 && k1 > 1) return "out";
+  return "action";
+}
+// Gán màu cho mọi đoạn có thay đổi trên property p (chỉ key chưa có màu nếu onlyUnlabeled). Trả về {role: số key}.
+function __labelProp(l, p, onlyUnlabeled, forceRole, tFrom, tTo) {
+  var cnt = {};
+  if (!p.numKeys) return cnt;
+  for (var k = 1; k <= p.numKeys; k++) {
+    var t = p.keyTime(k);
+    if (tFrom !== undefined && (t < tFrom - 1e-4 || t > tTo + 1e-4)) continue;
+    if (onlyUnlabeled && __keyLabelOf(p, k)) continue;
+    var role = forceRole;
+    if (!role) {
+      // key thuộc đoạn nó KẾT THÚC (đích của chuyển động trước); key đầu thuộc đoạn nó bắt đầu
+      if (k > 1 && !__valEq(p.keyValue(k - 1), p.keyValue(k))) role = __autoRole(l, p, k - 1, k);
+      else if (k < p.numKeys) role = __autoRole(l, p, k, k + 1);
+      else role = "action";
+    }
+    if (__setKeyRole(p, k, role)) cnt[role] = (cnt[role] || 0) + 1;
+  }
+  return cnt;
+}
+function __labelLayer(l, onlyUnlabeled) {
+  var total = {};
+  __walkProps(l, function (p) {
+    if (p.propertyType !== PropertyType.PROPERTY || !p.numKeys || p.matchName === "ADBE Marker") return;
+    var c = __labelProp(l, p, onlyUnlabeled);
+    for (var r in c) total[r] = (total[r] || 0) + c[r];
+  }, 8);
+  return total;
+}
 // ===== end runtime =====

@@ -61,7 +61,7 @@ await test("biểu thức easing cubic-bezier khớp đường cong (Newton + ch
 // ---- Text animate ----
 await test("ae_text_animate: expression selector theo từ, lệch nhịp đúng", async ({ addLayer, call }) => {
   const t = addLayer("Title", { text: "Xin chào thế giới", inPoint: 1 });
-  const r = await call("ae_text_animate", { layers: ["Title"], preset: "rise", by: "words", duration: 0.5, stagger: 0.1 });
+  const r = await call("ae_text_animate", { layers: ["Title"], preset: "rise", by: "words", duration: 0.5, stagger: 0.1, method: "expression" });
   eq(r.layers[0].units, 4);
   eq([r.layers[0].from, r.layers[0].to], [1, 1.8]);
   const an = P(t, "ADBE Text Properties", "ADBE Text Animators", 1);
@@ -75,6 +75,21 @@ await test("ae_text_animate: expression selector theo từ, lệch nhịp đúng
   const amount = (time, textIndex) => new Function("time", "textIndex", "textTotal", src)(time, textIndex, 4)[0];
   eq(round([amount(0.9, 1), amount(1.5, 1), amount(1.1, 2), amount(1.6, 2), amount(2, 4)]), [100, 0, 100, 0, 0]);
   assert.ok(amount(1.35, 2) > 0 && amount(1.35, 2) < 100, "từ 2 đang chạy giữa chừng");
+});
+
+await test("ae_text_animate method keyframes (mặc định): Range Selector ramp, keyframe Offset đúng frame, màu lớp Vào", async ({ addLayer, call }) => {
+  const l = addLayer("Hi", { text: "Hello world", inPoint: 1 });
+  const r = await call("ae_text_animate", { layers: ["Hi"], preset: "fade", by: "characters", duration: 0.4, stagger: 0.05 });
+  // 10 ký tự (bỏ khoảng trắng): tổng 0.4 + 9×0.05 = 0.85s; ramp = 100 × 0.4 / 0.45 → 89%
+  eq([r.layers[0].method, r.layers[0].units, r.layers[0].rampWidth, r.layers[0].from, r.layers[0].to], ["keyframes", 10, 89, 1, 1.85]);
+  const sel = P(l, "ADBE Text Properties", "ADBE Text Animators").property(1).property("ADBE Text Selectors").property(1);
+  assert.equal(sel.matchName, "ADBE Text Selector");
+  eq([sel.property("ADBE Text Range Advanced").property("ADBE Text Range Shape").value, sel.property("ADBE Text Range Advanced").property("ADBE Text Range Type2").value], [2, 2]);
+  const off = sel.property("ADBE Text Percent Offset");
+  eq(off.keys.map((k) => [round(k.time), round(k.value), k.label]), [[1, -88.889, 9], [1.867, 100, 9]]);
+  // pop (overshoot từng ký tự) vẫn dùng expression
+  const r2 = await call("ae_text_animate", { layers: ["Hi"], preset: "pop" });
+  assert.equal(r2.layers[0].method, undefined);
 });
 
 await test("ae_text_animate: center order, mode out, layer không phải text báo lỗi", async ({ addLayer, call }) => {
@@ -161,20 +176,21 @@ await test("ae_motion_notes: tạo file mẫu, append, đọc lại", async ({ c
 });
 
 await test("ae_learn_animation: học animation người dùng tự làm trên layer đang chọn → công thức + ghi chú", async ({ addLayer, call }) => {
-  // như ảnh người dùng gửi: 2 dòng chữ trượt lên 100px trong 1.11s, opacity 0→100 trong 0.83s, dòng 2 lệch 0.12s
-  for (const [name, t0] of [["Dòng 1", 0.1], ["Dòng 2", 0.22]]) {
+  // như ảnh người dùng gửi: 2 dòng chữ trượt lên 100px trong 1.1s, opacity 0→100 trong 0.83s, dòng 2 lệch 4 frame
+  // (thời điểm theo đúng frame 30fps: keyframe luôn được làm tròn vào frame)
+  for (const [name, t0] of [["Dòng 1", 0.1], ["Dòng 2", 7 / 30]]) {
     const l = addLayer(name, { text: name });
     l.selected = true;
-    await call("ae_set_keyframes", { layer: name, propertyPath: ["Position"], keyframes: [{ time: t0, value: [960, 640, 0] }, { time: t0 + 1.11, value: [960, 540, 0] }], curve: [0.3, 0, 0.2, 1] });
-    await call("ae_set_keyframes", { layer: name, propertyPath: ["Opacity"], keyframes: [{ time: t0, value: 0 }, { time: t0 + 0.83, value: 100 }], easing: "easy" });
+    await call("ae_set_keyframes", { layer: name, propertyPath: ["Position"], keyframes: [{ time: t0, value: [960, 640, 0] }, { time: t0 + 1.1, value: [960, 540, 0] }], curve: [0.3, 0, 0.2, 1] });
+    await call("ae_set_keyframes", { layer: name, propertyPath: ["Opacity"], keyframes: [{ time: t0, value: 0 }, { time: t0 + 25 / 30, value: 100 }], easing: "easy" });
   }
   addLayer("Khác"); // không chọn → không học
   const r = await call("ae_learn_animation", { notes: "chữ bắt đầu nhẹ, hãm lại êm" });
-  eq([r.learned, r.keyframes, r.stagger], ["Học từ layer 1 +1", 8, 0.12]);
-  assert.match(r.analysis[0], /^Dòng 1 \(bắt đầu 0s\): Position: di chuyển 100px trong 1\.11s, cubic-bezier\(0\.3, 0, 0\.2, 1\)/);
-  assert.match(r.analysis[0], /Opacity: 0 → 100 trong 0\.83s, cubic-bezier\(0\.33, 0, 0\.67, 1\) ≈ Easy Ease \(F9\)/);
-  assert.match(r.analysis.at(-1), /Lệch giữa các layer: 0\.12s \(~4 frame ở 30fps\)/);
-  assert.match(r.addedToMotionNotes, /Đã học "Học từ layer 1 \+1" \(1\.23s\)\. Easing: .*Easy Ease \(F9\).* Lệch 0\.12s giữa các layer\. chữ bắt đầu nhẹ, hãm lại êm/);
+  eq([r.learned, r.keyframes, r.stagger], ["Học từ layer 1 +1", 8, 0.133]);
+  assert.match(r.analysis[0], /^Dòng 1 \(bắt đầu 0s\): Position: di chuyển 100px trong 1\.1s, cubic-bezier\(0\.3, 0, 0\.2, 1\)/);
+  assert.match(r.analysis[0], /Opacity: 0 → 100 trong 0\.833s, cubic-bezier\(0\.33, 0, 0\.67, 1\) ≈ Easy Ease \(F9\)/);
+  assert.match(r.analysis.at(-1), /Lệch giữa các layer: 0\.133s \(~4 frame ở 30fps\)/);
+  assert.match(r.addedToMotionNotes, /Đã học "Học từ layer 1 \+1" \(1\.233s\)\. Easing: .*Easy Ease \(F9\).* Lệch 0\.133s giữa các layer\. chữ bắt đầu nhẹ, hãm lại êm/);
   const notes = await call("ae_motion_notes", {});
   assert.ok(notes.notes.includes(r.addedToMotionNotes));
   assert.match(fs.readFileSync(path.join(r.folder, "notes.md"), "utf8"), /## Phân tích \(tự động\)[\s\S]*hãm lại êm[\s\S]*ae_library_apply "Học từ layer 1 \+1"/);
@@ -185,7 +201,7 @@ await test("ae_learn_animation: học animation người dùng tự làm trên l
   const t = addLayer("Mới", { text: "Mới", inPoint: 3 });
   await call("ae_library_apply", { name: r.learned, layers: ["Mới"] });
   // giữ khoảng trễ 0.1s giữa in point và keyframe đầu như bản gốc
-  eq(P(t, "ADBE Transform Group", "ADBE Opacity").keys.map((k) => [round(k.time), k.value]), [[3.1, 0], [3.93, 100]]);
+  eq(P(t, "ADBE Transform Group", "ADBE Opacity").keys.map((k) => [round(k.time), k.value]), [[3.1, 0], [3.933, 100]]);
 });
 
 await test("ae_learn_animation: báo rõ khi chưa chọn layer hoặc layer chưa có keyframe", async ({ addLayer, call }) => {

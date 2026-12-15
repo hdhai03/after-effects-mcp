@@ -36,7 +36,9 @@ await test("ae_animate slide in: từ lệch 150px về vị trí cũ, có fade,
   assert.equal(pos.keys[0].outEase[0].influence, 33);
   assert.equal(pos.keys[1].inType, KIT.BEZIER);
   const op = P(a, "ADBE Transform Group", "ADBE Opacity");
-  eq(op.keys.map((k) => [round(k.time), k.value]), [[1, 0], [1.36, 100]]);
+  // key làm tròn vào frame (1.36s → frame 41 = 1.367s) và tô màu lớp "Vào" (xanh lá = 9)
+  eq(op.keys.map((k) => [round(k.time), k.value]), [[1, 0], [1.367, 100]]);
+  eq([...pos.keys, ...op.keys].map((k) => k.label), [9, 9, 9, 9]);
 });
 
 await test("ae_animate pop out: lật cả thời gian lẫn giá trị, overshoot trước khi biến mất", async ({ addLayer, call }) => {
@@ -48,7 +50,8 @@ await test("ae_animate pop out: lật cả thời gian lẫn giá trị, oversho
   assert.equal(sc.keys[0].outEase[0].influence, 80);
   assert.equal(sc.keys[2].inEase[0].influence, 33);
   const op = P(a, "ADBE Transform Group", "ADBE Opacity");
-  eq(op.keys.map((k) => [round(k.time), k.value]), [[4.65, 100], [5, 0]]);
+  eq(op.keys.map((k) => [round(k.time), k.value]), [[4.667, 100], [5, 0]]);
+  eq(op.keys.map((k) => k.label), [1, 1], "lớp Ra (đỏ)");
 });
 
 await test("ae_animate blur/wipe thêm effect; typewriter tạo text animator", async ({ addLayer, call }) => {
@@ -122,7 +125,7 @@ await test("ae_copy_animation chép keyframe + expression + effect, có stagger"
   eq(P(c, "ADBE Effect Parade").children.map((x) => x.name), ["Gaussian Blur", "Gaussian Blur 2"]);
   const blurC = P(c, "ADBE Effect Parade", "Gaussian Blur 2", 1);
   eq(blurC.keys.map((k) => [k.time, k.value]), [[1.25, 40], [1.85, 0]]);
-  eq(P(b, "ADBE Transform Group", "ADBE Opacity").keys.map((k) => round(k.time)), [1, 1.42]);
+  eq(P(b, "ADBE Transform Group", "ADBE Opacity").keys.map((k) => round(k.time)), [1, 1.433]);
   assert.equal(r[0].skipped.length, 0);
 });
 

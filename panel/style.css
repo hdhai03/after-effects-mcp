@@ -104,3 +104,9 @@ details.thinking div { white-space: pre-wrap; font-size: 11px; padding: 2px 0 2p
 .status.restored { text-align: center; font-size: 10px; }
 .chip.learn { border-color: var(--accent); color: var(--accent); }
 .chip.learn:hover { background: var(--accent); color: #fff; }
+.chip.tool { opacity: 0.85; }
+.chip.tool:disabled { opacity: 0.4; }
+.msg.note { font-size: 11px; color: var(--muted, #9a9a9a); border-left: 2px solid var(--accent); padding: 4px 8px; margin: 4px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; }
+.legend span { display: inline-flex; align-items: center; gap: 4px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
