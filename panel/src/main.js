@@ -2,7 +2,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { createTools, filterTools } from "../../server/tools.js";
+import { createTools, filterTools, exposeTools } from "../../server/tools.js";
 import { runJsx, getSelection, listLayers, revealLayer, onSlow, isBusy } from "./ae.js";
 import { MentionRegistry, buildUserMessage, selectionRefs, suggestionRefs, baseLabel } from "./mentions.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
@@ -20,7 +20,7 @@ const VERSION = pkg.version;
 const $ = (id) => document.getElementById(id);
 
 // ---------- Cài đặt (localStorage của panel) ----------
-const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "", readOnly: false, allowRunJsx: true, figmaToken: "" };
+const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "", readOnly: false, allowRunJsx: true, figmaToken: "", allTools: false };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("ae-claude-settings") || "{}") };
 const saveSettings = () => { localStorage.setItem("ae-claude-settings", JSON.stringify(settings)); applyEnv(); };
 // Tool Figma đọc token từ biến môi trường của tiến trình Node (panel và MCP server dùng chung code)
@@ -30,7 +30,8 @@ applyEnv();
 // ---------- Tool + backend ----------
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-claude-panel-"));
 const allTools = createTools({ runJsx, workDir });
-const activeTools = () => filterTools(allTools, { readOnly: settings.readOnly, allowRunJsx: settings.allowRunJsx });
+// mặc định chỉ gửi tool hay dùng + ae_tool_help/ae_call (tiết kiệm token); ⚙ "Gửi đủ mọi tool" để gửi tất cả
+const activeTools = () => exposeTools(filterTools(allTools, { readOnly: settings.readOnly, allowRunJsx: settings.allowRunJsx }), { all: settings.allTools });
 // Ghi chú motion của người dùng được đọc lại mỗi lượt, nên sửa file là có hiệu lực ngay
 const systemPrompt = () => {
   const notes = notesForPrompt();
@@ -443,7 +444,7 @@ refreshSelection();
 
 // ---------- Cài đặt + chat mới ----------
 const settingsEl = $("settings");
-const FIELDS = ["backend", "apiKey", "model", "effort", "claudePath", "ccModel", "figmaToken", "readOnly", "allowRunJsx"];
+const FIELDS = ["backend", "apiKey", "model", "effort", "claudePath", "ccModel", "figmaToken", "readOnly", "allowRunJsx", "allTools"];
 const isCheck = (el) => el.type === "checkbox";
 
 function syncSettingsForm() {
@@ -543,9 +544,10 @@ const ANIM_TOOLS = new Set(["ae_set_keyframes", "ae_animate", "ae_edit_keyframes
 let animated = new Map(); // comp → Set(layer)
 
 function noteAnimated(ev) {
-  const name = String(ev.name || "").replace(/^mcp__after-effects__/, "");
-  if (!ANIM_TOOLS.has(name) || !ev.input) return;
-  const i = ev.input, key = i.comp || "";
+  let name = String(ev.name || "").replace(/^mcp__after-effects__/, ""), input = ev.input;
+  if (name === "ae_call" && input) { name = input.tool; input = input.args || {}; } // tool gọi qua ae_call
+  if (!ANIM_TOOLS.has(name) || !input) return;
+  const i = input, key = i.comp || "";
   const layers = [].concat(i.layer ?? [], i.layers ?? [], i.to ?? []);
   if (!layers.length) return;
   if (!animated.has(key)) animated.set(key, new Set());
@@ -653,5 +655,12 @@ function openPath(p) {
 }
 $("open-notes").addEventListener("click", () => { readNotes(); openPath(notesPath()); });
 $("open-library").addEventListener("click", () => { fs.mkdirSync(libraryDir(), { recursive: true }); openPath(libraryDir()); });
+// Xem lại và viết gọn mọi ghi chú (ghi chú motion + kiến thức người dùng thêm) → tốn ít token hơn mỗi lượt
+$("compact-notes").addEventListener("click", () => {
+  if (busy) return;
+  settingsEl.hidden = true;
+  input.value = "Xem lại TẤT CẢ ghi chú của tôi (ae_notes_compact collect: ghi chú motion + kiến thức tôi đã thêm) và viết lại cho ngắn gọn: gộp ý trùng, bỏ chữ thừa, giữ mọi quy tắc và mọi con số, gạch đầu dòng ngắn. Ý nào mâu thuẫn thì hỏi tôi trước. Cho tôi xem bản gọn (và số ký tự trước → sau) để duyệt, tôi đồng ý thì mới ghi (ae_notes_compact apply, có sao lưu bản cũ).";
+  send();
+});
 $("open-knowledge").addEventListener("click", () => { fs.mkdirSync(knowledgeDir(), { recursive: true }); openPath(knowledgeDir()); });
 

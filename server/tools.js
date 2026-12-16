@@ -6,7 +6,10 @@ import os from "os";
 import path from "path";
 import { execFile } from "child_process";
 import { addMotionTools } from "./tools-motion.js";
-import { resolveCurve, EASING_NAMES } from "./easing.js";
+import { ARG } from "./descriptions.js";
+import { resolveCurve } from "./easing.js";
+import { SHORT, PARAMS, GROUPS } from "./descriptions.js";
+import { zodToJsonSchema } from "zod-to-json-schema";
 import { addDesignTools } from "./tools-design.js";
 import { addKeyTools } from "./tools-keys.js";
 import { addRefMotionTools } from "./tools-refmotion.js";
@@ -28,7 +31,7 @@ export const READ_ONLY_TOOLS = new Set([
 const NOT_BATCHABLE = new Set([
   "ae_preview_frame", "ae_render", "ae_save_project", "ae_undo", "ae_batch", "ae_try_change", "ae_self_test",
   "ae_reference_frames", "ae_compare_reference", "ae_library_save", "ae_library_list", "ae_motion_notes", "ae_render_status", "ae_learn_animation", "ae_list_media", "ae_save_reference_study",
-  "ae_reference_scan", "ae_style_profile", "ae_snapshot_animation", "ae_learn_from_edits", "ae_figma_import", "ae_knowledge", "ae_reference_motion", "ae_apply_reference_motion", "ae_compare_motion", "ae_clean_keyframes",
+  "ae_reference_scan", "ae_style_profile", "ae_snapshot_animation", "ae_learn_from_edits", "ae_figma_import", "ae_knowledge", "ae_notes_compact", "ae_reference_motion", "ae_apply_reference_motion", "ae_compare_motion", "ae_clean_keyframes",
 ]);
 
 /** Lọc danh sách tool theo cấu hình: readOnly chỉ giữ tool đọc; allowRunJsx=false bỏ ae_run_jsx. */
@@ -52,17 +55,14 @@ export function createTools(ctx) {
   const list = [];
   const def = (name, description, shape, handler) => list.push({ name, description, shape, handler, readOnly: READ_ONLY_TOOLS.has(name) });
 
-  const compArg = z.string().optional().describe("Tên comp. Bỏ trống = comp đang mở.");
-  const layerArg = z.union([z.string(), z.number()]).describe("Tên layer hoặc index (bắt đầu từ 1).");
-  const propPathArg = z
-    .array(z.union([z.string(), z.number()]))
-    .describe("Đường dẫn property từ layer xuống, tên hoặc matchName, vd ['Transform','Position'], ['Opacity'], ['Effects','Gaussian Blur','Blurriness'].");
-  const vec = z.union([z.number(), z.array(z.number()), z.string()]).describe("số, mảng số, '#RRGGBB' cho màu, hoặc chuỗi cho Source Text");
+  // mô tả tham số dùng chung: tiếng Anh ngắn (gửi kèm mỗi lượt → tiết kiệm token)
+  const compArg = z.string().optional().describe(ARG.comp);
+  const layerArg = z.union([z.string(), z.number()]).describe(ARG.layer);
+  const propPathArg = z.array(z.union([z.string(), z.number()])).describe(ARG.propertyPath);
+  const vec = z.union([z.number(), z.array(z.number()), z.string()]).describe(ARG.value);
   const position = z.array(z.number()).min(2).max(3);
-  const curveArg = z
-    .union([z.enum(EASING_NAMES), z.array(z.number()).length(4)])
-    .optional()
-    .describe("đường cong kiểu graph editor: tên (easeOutExpo, easeInOutCubic, easeOutBack…) hoặc cubic-bezier [x1,y1,x2,y2]; ghi đè easing/influence");
+  // tên easing là chuỗi (kiểm tra trong resolveCurve, lỗi kèm danh sách tên) — không liệt kê enum 29 tên trong mọi tool
+  const curveArg = z.union([z.string(), z.array(z.number()).length(4)]).optional().describe(ARG.curve);
   const JUSTIFY = { left: "ParagraphJustification.LEFT_JUSTIFY", center: "ParagraphJustification.CENTER_JUSTIFY", right: "ParagraphJustification.RIGHT_JUSTIFY" };
   const aeText = (s) => s.replace(/\r\n|\n/g, "\r"); // AE dùng \r để xuống dòng
 
@@ -786,5 +786,92 @@ export function createTools(ctx) {
     }
   );
 
+  // Tool luôn gửi kèm: mô tả tiếng Anh ngắn; bản đầy đủ giữ ở `details` (ae_tool_help trả về)
+  for (const t of list) {
+    t.details = t.description;
+    if (SHORT[t.name]) t.description = SHORT[t.name];
+    for (const [k, v] of Object.entries(t.shape)) {
+      const d = PARAMS[`${t.name}.${k}`];
+      if (d) t.shape[k] = v.describe(d);
+    }
+  }
   return list;
 }
+
+// ---------- Gửi ít tool hơn mỗi lượt (tiết kiệm token) ----------
+export const CORE_TOOLS = new Set(Object.keys(SHORT));
+const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, v]) => Object.keys(v.tools).map((n) => [n, g])));
+
+/** JSON schema gọn của một tool (không $schema / additionalProperties). */
+export function compactSchema(shape) {
+  const js = zodToJsonSchema(z.object(shape), { $refStrategy: "none" });
+  const strip = (o) => {
+    if (Array.isArray(o)) return o.map(strip);
+    if (!o || typeof o !== "object") return o;
+    const r = {};
+    for (const [k, v] of Object.entries(o)) if (k !== "$schema" && k !== "additionalProperties") r[k] = strip(v);
+    return r;
+  };
+  return strip(js);
+}
+
+/**
+ * Danh sách tool đưa cho Claude: tool cốt lõi + ae_tool_help + ae_call (gọi mọi tool còn lại).
+ * all = true: đưa đủ mọi tool như trước (tốn token hơn). Gọi SAU filterTools.
+ */
+export function exposeTools(list, { all = false, proxy = false } = {}) {
+  if (all && !proxy) return list;
+  const core = list.filter((t) => CORE_TOOLS.has(t.name));
+  const extra = list.filter((t) => !CORE_TOOLS.has(t.name));
+  if (!extra.length) return all ? list : core;
+  const byName = new Map(extra.map((t) => [t.name, t]));
+  const catalog = Object.entries(GROUPS)
+    .map(([g, v]) => {
+      const ts = Object.entries(v.tools).filter(([n]) => byName.has(n));
+      return ts.length ? `${g} (${v.title}): ${ts.map(([n, d]) => `${n} — ${d}`).join("; ")}` : "";
+    })
+    .filter(Boolean)
+    .join("\n");
+  const orphan = extra.filter((t) => !GROUP_OF[t.name]).map((t) => t.name);
+  const help = {
+    name: "ae_tool_help",
+    description: "Full description + parameter schema of tools reached through ae_call (by names or group). Call once before using a tool you have not used in this chat.",
+    shape: {
+      tools: z.array(z.string()).optional().describe("tool names"),
+      group: z.enum(Object.keys(GROUPS)).optional(),
+    },
+    readOnly: true,
+    handler: async (a) => {
+      const names = a.tools ?? (a.group ? Object.keys(GROUPS[a.group].tools) : []);
+      if (!names.length) throw new Error("Pass tools or group.");
+      const out = names.map((n) => {
+        const t = byName.get(n);
+        if (!t) return { name: n, error: `unknown or disabled. Available: ${[...byName.keys()].join(", ")}` };
+        return { name: n, description: t.details || t.description, parameters: compactSchema(t.shape) };
+      });
+      return { content: [{ type: "text", text: JSON.stringify(out) }] };
+    },
+  };
+  const call = {
+    name: "ae_call",
+    description: `Call one of the tools below (not listed directly, to save tokens). Check its parameters with ae_tool_help first.\n${catalog}${orphan.length ? `\nother: ${orphan.join(", ")}` : ""}`,
+    shape: {
+      tool: z.enum([...byName.keys()]),
+      args: z.record(z.any()).default({}).describe("the tool's arguments"),
+    },
+    readOnly: extra.every((t) => t.readOnly),
+    handler: async (a) => {
+      const t = byName.get(a.tool);
+      const parsed = z.object(t.shape).safeParse(a.args ?? {});
+      if (!parsed.success) {
+        const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(args)"}: ${i.message}`).join("; ");
+        throw new Error(`Invalid args for ${a.tool}: ${issues}. Parameters: ${JSON.stringify(compactSchema(t.shape))}`);
+      }
+      return t.handler(parsed.data);
+    },
+  };
+  return all ? [...list, help, call] : [...core, help, call];
+}
+
+/** Đọc cấu hình: AE_MCP_ALL_TOOLS=1 đưa đủ mọi tool. */
+export const allToolsFromEnv = (env = process.env) => /^(1|true|yes|on)$/i.test(String(env.AE_MCP_ALL_TOOLS || "").trim());

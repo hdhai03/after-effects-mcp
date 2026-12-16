@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "after-effects-mcp",
   "display_name": "After Effects MCP",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "Cho Claude điều khiển Adobe After Effects trên macOS: comp, layer, keyframe với easing chính xác, animate chữ, shape, camera, học từ video ref, thư viện công thức, render.",
   "author": {
     "name": "Hoàng Đức Hải"
@@ -19,6 +19,7 @@
         "AE_APP_NAME": "${user_config.ae_app_name}",
         "AE_MCP_READONLY": "${user_config.read_only}",
         "AE_MCP_ALLOW_RUN_JSX": "${user_config.allow_run_jsx}",
+        "AE_MCP_ALL_TOOLS": "${user_config.all_tools}",
         "FIGMA_TOKEN": "${user_config.figma_token}"
       }
     }
@@ -269,6 +270,18 @@
       "description": "Dọn keyframe: đúng frame, bỏ key thừa, rút gọn key dày, tô màu lớp"
     },
     {
+      "name": "ae_notes_compact",
+      "description": "Xem lại và viết gọn mọi ghi chú (có sao lưu)"
+    },
+    {
+      "name": "ae_tool_help",
+      "description": "Mô tả + tham số của tool gọi qua ae_call"
+    },
+    {
+      "name": "ae_call",
+      "description": "Gọi các tool ít dùng (tiết kiệm token)"
+    },
+    {
       "name": "ae_run_jsx",
       "description": "Chạy ExtendScript tuỳ ý"
     }
@@ -294,6 +307,13 @@
       "description": "Script tuỳ ý có thể đọc/ghi file trên máy. Tắt nếu bạn chỉ muốn Claude dùng các tool có sẵn.",
       "required": false,
       "default": true
+    },
+    "all_tools": {
+      "type": "boolean",
+      "title": "Gửi đủ mọi tool cho Claude",
+      "description": "Tắt (mặc định): chỉ gửi ~24 tool hay dùng, các tool khác gọi qua ae_call — tiết kiệm nhiều token mỗi lượt. Bật nếu muốn Claude thấy trực tiếp mọi tool.",
+      "required": false,
+      "default": false
     },
     "figma_token": {
       "type": "string",

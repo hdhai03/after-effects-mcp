@@ -135,7 +135,8 @@ assert.equal(first.model, "claude-opus-5-5");
 assert.deepEqual(first.thinking, { type: "adaptive", display: "summarized" });
 assert.equal(first.fallbacks, "default");
 assert.match(requests[0].headers["anthropic-beta"], /server-side-fallback-2026-07-01/);
-assert.equal(first.tools.length, JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8")).tools.length);
+const { CORE_TOOLS } = await import(path.join(root, "server/tools.js"));
+assert.equal(first.tools.length, CORE_TOOLS.size + 2); // tool cốt lõi + ae_tool_help + ae_call
 assert.ok(first.tools.every((t) => t.eager_input_streaming === true));
 const userText = first.messages[0].content;
 assert.match(userText, /<ae_mentions>\n@Title\/Glow = effect "Glow" \(ADBE Glo2\) của layer 3/);
@@ -160,7 +161,7 @@ await page.fill("#input", "xoá layer BG");
 await page.keyboard.press("Enter");
 await page.waitForFunction(() => document.querySelectorAll(".msg.assistant .text").length === 3);
 const third = requests[2].body;
-assert.equal(third.tools.length, READ_ONLY_TOOLS.size);
+assert.equal(third.tools.length, [...READ_ONLY_TOOLS].filter((n) => CORE_TOOLS.has(n)).length + 2);
 assert.match(third.system, /READ-ONLY MODE/);
 assert.equal(third.messages.length, 5); // hội thoại vẫn tiếp tục
 await page.click("#toggle-settings");

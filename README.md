@@ -44,7 +44,7 @@ Mọi thay đổi Claude làm đều là một bước Undo (Cmd/Ctrl+Z).
 claude mcp add after-effects -- node "$(pwd)/server/index.js"
 ```
 
-## Tool (62)
+## Tool (63)
 | Nhóm | Tool |
 |---|---|
 | **Đọc** | `ae_get_project_info` · `ae_describe_comp` · `ae_get_selection` · `ae_get_layer_properties` · `ae_get_keyframes` |
@@ -58,6 +58,9 @@ claude mcp add after-effects -- node "$(pwd)/server/index.js"
 | **Hàng loạt** | `ae_reframe_comp` (9:16, 1:1, 4:5…) · `ae_data_versions` (nhiều phiên bản từ CSV) · `ae_batch` · `ae_try_change` |
 | **Kiểm tra & xuất** | `ae_self_test` · `ae_preview_frame` · `ae_find_expression_errors` · `ae_undo` · `ae_render` (MP4/MOV/PNG/GIF, chạy nền) · `ae_render_status` · `ae_save_project` |
 | **Tuỳ ý** | `ae_run_jsx` (tắt được) |
+
+## Tiết kiệm token
+Mỗi lượt chat chỉ gửi kèm ~24 tool hay dùng (mô tả tiếng Anh ngắn); các tool khác Claude gọi qua `ae_call` khi cần. Phần gửi kèm mỗi lượt giảm từ ~80.000 xuống ~25.000 ký tự. Muốn gửi đủ mọi tool: ⚙ → **Gửi đủ mọi tool** (panel) hoặc tuỳ chọn *Gửi đủ mọi tool cho Claude* (Claude Desktop). Ghi chú dài dần thì bấm ⚙ → **🗜 Tổng hợp ghi chú**: Claude gộp ý trùng, viết gọn, cho bạn duyệt rồi mới lưu (bản cũ được sao lưu trong `~/Documents/AE Claude/backups/`).
 
 ## Keyframe sạch & lớp chuyển động
 Claude dựng chuyển động bằng keyframe (không phải expression) để bạn sửa trên timeline: ít key nhất, đúng frame, có easing, overshoot là một key riêng. Mỗi key được tô màu theo lớp chuyển động: **Vào** (xanh lá), **Ra** (đỏ), **Chính** (vàng), **Camera** (xanh dương), **Phụ** (tím nhạt), **Lặp** (xanh ngọc), **Chuyển cảnh** (cam). Nói "cho phần vào chậm lại 20%" hay "dời phần ra sớm 0.3s" là Claude chỉnh cả lớp. Trong panel, chọn layer rồi bấm **🎨 Tô màu lớp** hoặc **🧹 Dọn keyframe** (chạy ngay, không tốn lượt chat).

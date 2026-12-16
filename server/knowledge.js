@@ -157,6 +157,25 @@ Viết kịch bản trước, đọc thử bấm giờ, rồi mới storyboard: 
 - Màu thương hiệu: dùng một layer điều khiển (null + Color Control) hoặc ghi rõ mã màu trong ghi chú.
 - Marker cho lời thoại / beat ở comp chính.`,
   },
+  reference: {
+    title: "Học và dựng lại từ video ref (quy trình cho Claude)",
+    summary: "các bước học một thư mục video ref, dựng lại một video, khớp một chuyển động bằng số",
+    body: `# Reference videos — workflows
+
+## Study a folder (or one video), per video
+1. ae_list_media {folder, onlyNew: true} — continue without re-studying. Before a big batch tell the user how many videos and that each costs usage; skip files AE can't open and report them.
+2. ae_reference_scan — measured cuts and motion segments (duration, easing family).
+3. For the 2–4 most important segments: ae_reference_motion {path, start, end} — exact per-element / camera keys; use these numbers with measured=true.
+4. ae_reference_frames as a contact sheet: one overview, then one per important segment (count 6–8), keepInProject=false.
+5. ae_save_reference_study with STRUCTURED segments (category, property, duration, easing, stagger, distance, overshoot, measured), transitions, fonts, palette, cutsPer10s and design {style, layout, typography, color, background, camera, ui, rhythm} as short phrases with numbers. Camera moves: both a design.camera phrase and a segment with category camera. The style profile is rebuilt automatically.
+After a batch: ae_style_profile show → short list for the user to confirm or correct → ae_style_profile confirm. Offer (only with consent, it is expensive) to rebuild the 3–5 most representative moves and save them with ae_library_save + reference {video, start, end}.
+
+## Match one move exactly (numbers, not eyeballing)
+ae_reference_scan → ae_reference_motion {path, start, end} → build the layer at REST (final state for elements that end on screen, start state for exits; camera moves on a scene precomp or null) → ae_apply_reference_motion {motionFile, element, layer} → ae_compare_motion {motionFile, autoFix: 2} until scores ≥ 90 → offer ae_library_save. Say what was measured vs approximated (rotation is not measured; morphing/overlapping elements have high matchError).
+
+## Recreate a whole reference video
+ae_reference_scan → ae_reference_frames (keepInProject=true) for layout → ae_reference_motion per segment → build layers at rest → ae_apply_reference_motion → ae_compare_motion autoFix → ae_compare_reference for a final visual check → offer ae_library_save.`,
+  },
 };
 
 export const KNOWLEDGE_TOPICS = Object.keys(KNOWLEDGE);

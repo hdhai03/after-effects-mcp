@@ -68,7 +68,7 @@ await test("suggestionRefs lọc theo chuỗi gõ, gồm cả effect", () => {
 // --- Tool schema ---
 await test("mọi tool chuyển được sang JSON Schema dạng object", () => {
   const tools = createTools({ runJsx: async () => ({}), workDir: os.tmpdir() });
-  assert.equal(tools.length, TOOL_COUNT);
+  assert.equal(tools.length, TOOL_COUNT - 2); // manifest có thêm ae_tool_help + ae_call
   for (const t of tools) {
     const js = toolJsonSchema(t.shape);
     assert.equal(js.type, "object", t.name);
@@ -92,7 +92,7 @@ await test("MCP HTTP: client MCP SDK thật list + call tool, sai token bị t�
     const client = new Client({ name: "t", version: "1" });
     await client.connect(new StreamableHTTPClientTransport(new URL(mcp.url), { requestInit: { headers: { Authorization: `Bearer ${mcp.token}` } } }));
     const { tools: listed } = await client.listTools();
-    assert.equal(listed.length, TOOL_COUNT);
+    assert.equal(listed.length, TOOL_COUNT - 2);
     const r = await client.callTool({ name: "ae_create_comp", arguments: { name: "Tết" } });
     assert.ok(!r.isError, JSON.stringify(r));
     assert.match(scripts.at(-1), /addComp\("Tết", 1920, 1080/); // giá trị mặc định của zod được điền
@@ -117,7 +117,7 @@ await test("MCP server: AE_MCP_READONLY / AE_MCP_ALLOW_RUN_JSX lọc tool, annot
     return { c, tools };
   };
   let { c, tools } = await connect({ AE_MCP_READONLY: "true" });
-  assert.equal(tools.length, READ_ONLY_TOOLS.size);
+  assert.equal(tools.length, READ_ONLY_TOOLS.size + 2); // + ae_tool_help, ae_call (chỉ gọi được tool đọc)
   assert.ok(tools.every((t) => t.annotations.readOnlyHint === true));
   assert.match(c.getInstructions(), /READ-ONLY MODE/);
   await c.close();
@@ -125,6 +125,27 @@ await test("MCP server: AE_MCP_READONLY / AE_MCP_ALLOW_RUN_JSX lọc tool, annot
   assert.equal(tools.length, TOOL_COUNT - 1);
   assert.ok(!tools.some((t) => t.name === "ae_run_jsx"));
   assert.equal(tools.find((t) => t.name === "ae_animate").annotations.readOnlyHint, false);
+  await c.close();
+});
+
+await test("tiết kiệm token: mặc định chỉ gửi tool cốt lõi + ae_tool_help/ae_call; ae_call gọi được tool còn lại, báo lỗi tham số rõ", async () => {
+  const { CORE_TOOLS } = await import("../server/tools.js");
+  const c = new Client({ name: "t", version: "1" });
+  await c.connect(new StdioClientTransport({ command: "node", args: [new URL("../server/index.js", import.meta.url).pathname], env: { ...process.env, AE_DRY_RUN: "1", AE_MCP_ALL_TOOLS: "0" } }));
+  const { tools } = await c.listTools();
+  assert.equal(tools.length, CORE_TOOLS.size + 2);
+  assert.ok(tools.some((t) => t.name === "ae_set_keyframes") && !tools.some((t) => t.name === "ae_render"));
+  const size = JSON.stringify(tools).length;
+  assert.ok(size < 30000, `danh sách tool gửi kèm ${size} ký tự`);
+  const call = tools.find((t) => t.name === "ae_call");
+  assert.match(call.description, /ae_render — render/);
+  const help = JSON.parse((await c.callTool({ name: "ae_tool_help", arguments: { tools: ["ae_render"] } })).content[0].text);
+  assert.equal(help[0].parameters.type, "object");
+  assert.ok(help[0].description.length > 40);
+  const ok = await c.callTool({ name: "ae_call", arguments: { tool: "ae_render_status", args: {} } });
+  assert.ok(!ok.isError, ok.content[0].text);
+  const bad = await c.callTool({ name: "ae_call", arguments: { tool: "ae_reframe_comp", args: { formats: "9:16" } } });
+  assert.ok(bad.isError && /Invalid args for ae_reframe_comp: formats/.test(bad.content[0].text), bad.content[0].text);
   await c.close();
 });
 

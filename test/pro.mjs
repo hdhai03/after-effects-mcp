@@ -327,6 +327,24 @@ await test("ae_self_test chạy hết danh sách, báo lỗi từng mục và xo
   assert.match(menu.error, /không tìm thấy/);
 });
 
+await test("ae_notes_compact: thu thập mọi ghi chú (bỏ mục tự động), ghi bản gọn và sao lưu bản cũ", async ({ call }) => {
+  await call("ae_motion_notes", { action: "append", text: "Tiêu đề vào 0.5s, easeOutExpo" });
+  await call("ae_motion_notes", { action: "append", text: "Tiêu đề luôn vào 0.5 giây với easeOutExpo nhé" });
+  await call("ae_knowledge", { action: "add", topic: "Brand Acme", text: "Màu chính #FF5500.\nMàu chính của Acme là #FF5500 (cam)." });
+  const c = await call("ae_notes_compact", {});
+  const rules = c.motionNotes.find((x) => x.title === "Quy tắc của tôi");
+  assert.match(rules.text, /easeOutExpo nhé/);
+  assert.ok(c.motionNotes.filter((x) => x.auto).every((x) => x.text === undefined), "mục tự động không gửi nội dung");
+  assert.equal(c.knowledge[0].topic, "brand-acme");
+  const r = await call("ae_notes_compact", { action: "apply", sections: [{ title: "Quy tắc của tôi", text: "- Tiêu đề vào 0.5s, easeOutExpo" }], knowledge: [{ topic: "brand-acme", text: "# Brand Acme\n- Màu chính #FF5500 (cam)" }] });
+  assert.ok(r.motionNotes.after < r.motionNotes.before);
+  assert.match(fs.readFileSync(path.join(r.backup, "motion-notes.md"), "utf8"), /easeOutExpo nhé/);
+  assert.ok(fs.existsSync(path.join(r.backup, "knowledge", "brand-acme.md")));
+  const notes = (await call("ae_motion_notes", {})).notes;
+  assert.ok(!/nhé/.test(notes) && /- Tiêu đề vào 0.5s, easeOutExpo/.test(notes));
+  await assert.rejects(call("ae_notes_compact", { action: "apply", sections: [{ title: "Bạn hay chỉnh (học từ các lần sửa)", text: "x" }] }), /mục tự động/);
+});
+
 await test("render nền: theo dõi tiến độ từ dòng PROGRESS của aerender, huỷ được", async ({ call }) => {
   const fake = path.join(dataDir, "aerender");
   fs.writeFileSync(fake, '#!/bin/sh\necho "PROGRESS:  0;00;00;10 (11): 0 Seconds"\necho "PROGRESS:  0;00;00;29 (30): 0 Seconds"\nexit 0\n', { mode: 0o755 });

@@ -3,7 +3,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { buildScript, unwrapResult, checkSyntax } from "./jsx.js";
-import { createTools, filterTools, toolOptionsFromEnv } from "./tools.js";
+import { createTools, filterTools, toolOptionsFromEnv , exposeTools, allToolsFromEnv } from "./tools.js";
 import { MOTION_GUIDE } from "./tools-motion.js";
 import { notesForPrompt } from "./userdata.js";
 import { execFile } from "node:child_process";
@@ -98,7 +98,10 @@ const INSTRUCTIONS = `Controls the Adobe After Effects project that is open on t
 ${MOTION_GUIDE}${(() => { const n = DRY_RUN ? "" : notesForPrompt(); return n ? `\n\nThe user's motion notes (ae_motion_notes; may have changed since this session started):\n${n}` : ""; })()}`;
 const server = new McpServer({ name: "after-effects", version: PKG.version }, { instructions: INSTRUCTIONS });
 const TOOL_OPTIONS = toolOptionsFromEnv();
-for (const t of filterTools(createTools({ runJsx, workDir: WORK, dryRun: DRY_RUN }), TOOL_OPTIONS)) {
+// Mặc định chỉ đưa tool cốt lõi + ae_tool_help/ae_call (tiết kiệm token); AE_MCP_ALL_TOOLS=1 đưa đủ
+// (dry run: đủ mọi tool + ae_tool_help/ae_call để test gọi được tất cả)
+const ALL_TOOLS = allToolsFromEnv() || (DRY_RUN && process.env.AE_MCP_ALL_TOOLS !== "0");
+for (const t of exposeTools(filterTools(createTools({ runJsx, workDir: WORK, dryRun: DRY_RUN }), TOOL_OPTIONS), { all: ALL_TOOLS, proxy: DRY_RUN })) {
   const annotations = { readOnlyHint: t.readOnly, destructiveHint: !t.readOnly, openWorldHint: false };
   server.tool(t.name, t.description, t.shape, annotations, async (args) => {
     try { return await t.handler(args); } catch (e) { return fail(e); }

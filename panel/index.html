@@ -48,6 +48,7 @@
       <p class="hint">Figma → Settings → Security → Personal access tokens → Generate (quyền <b>File content: Read-only</b>). Token chỉ được gửi tới api.figma.com.</p>
       <label class="check"><input id="s-readOnly" type="checkbox" /> Chỉ đọc — Claude chỉ xem project, không sửa</label>
       <label class="check"><input id="s-allowRunJsx" type="checkbox" /> Cho phép chạy ExtendScript tuỳ ý (<code>ae_run_jsx</code>)</label>
+      <label class="check"><input id="s-allTools" type="checkbox" /> Gửi đủ mọi tool cho Claude (tốn token hơn; mặc định chỉ gửi tool hay dùng)</label>
       <p class="hint">Lớp chuyển động (màu nhãn keyframe trong timeline):</p>
       <div class="legend">
         <span><i style="background:#3ec84a"></i>Vào</span><span><i style="background:#e5484d"></i>Ra</span><span><i style="background:#f2d13b"></i>Chính</span>
@@ -57,6 +58,7 @@
         <button id="open-notes">Ghi chú motion của tôi</button>
         <button id="open-library">Thư viện công thức</button>
         <button id="open-knowledge">Kiến thức design</button>
+        <button id="compact-notes" title="Claude đọc mọi ghi chú, viết lại ngắn gọn cho bạn duyệt rồi mới lưu (có sao lưu bản cũ)">🗜 Tổng hợp ghi chú</button>
       </div>
       <div class="update-row">
         <button id="check-update">Kiểm tra cập nhật</button>

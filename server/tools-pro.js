@@ -6,7 +6,7 @@ import os from "os";
 import path from "path";
 import { execFile, spawn } from "child_process";
 import { resolveCurve, bezierExpressionFn, EASING_NAMES } from "./easing.js";
-import { readNotes, writeNotes, notesPath, recipeDir, listRecipes, readRecipe, libraryDir, referencesDir, recipeSlug } from "./userdata.js";
+import { readNotes, writeNotes, notesPath, recipeDir, listRecipes, readRecipe, libraryDir, referencesDir, recipeSlug, knowledgeDir, dataDir } from "./userdata.js";
 import { analyzeRecipe, segmentCurve } from "./learn.js";
 import { analyzeFrames } from "./vision.js";
 import { CATEGORIES, DESIGN_FIELDS, SECTION, readStudies, studiedIndex, rebuildProfile, buildProfile, renderProfile, getSection, setSection, appendToSection, rulesTitle, readEditsLog, renderEdits, editsLogPath } from "./profile.js";
@@ -908,6 +908,63 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
       if (a.action === "replace") writeNotes(a.text);
       else writeNotes(appendToSection(cur, rulesTitle(cur), a.text.trim().startsWith("-") ? a.text.trim() : `- ${a.text.trim()}`));
       return text({ file: notesPath(), saved: true });
+    }
+  );
+
+  // Mục tự tạo lại từ dữ liệu (không viết gọn tay: lần học sau sẽ ghi đè)
+  const AUTO_SECTIONS = [SECTION.profile, SECTION.edits];
+  const sectionsOf = (txt) => {
+    const out = [];
+    const re = /^## (.+?)\s*$/gm;
+    let m;
+    const heads = [];
+    while ((m = re.exec(txt))) heads.push({ title: m[1], at: m.index, end: m.index + m[0].length });
+    heads.forEach((h, i) => out.push({ title: h.title, text: txt.slice(h.end, i + 1 < heads.length ? heads[i + 1].at : txt.length).trim() }));
+    return out;
+  };
+  def(
+    "ae_notes_compact",
+    "Xem lại và VIẾT GỌN mọi ghi chú của người dùng (để tốn ít token mỗi lượt): ghi chú motion (các mục người dùng / đã học; bỏ qua mục tự động) + kiến thức người dùng thêm (knowledge/*.md). collect: đọc tất cả kèm số ký tự. apply: ghi bản đã viết gọn (sections: [{title, text}] cho ghi chú motion, knowledge: [{topic, text}]); TỰ SAO LƯU bản cũ vào backups/ trước khi ghi. Quy tắc khi viết gọn: không bỏ quy tắc nào của người dùng, gộp ý trùng, giữ mọi con số, câu ngắn dạng gạch đầu dòng; ý mâu thuẫn thì hỏi người dùng trước, đừng tự chọn.",
+    {
+      action: z.enum(["collect", "apply"]).default("collect"),
+      sections: z.array(z.object({ title: z.string(), text: z.string() })).default([]),
+      knowledge: z.array(z.object({ topic: z.string(), text: z.string() })).default([]),
+    },
+    async (a) => {
+      const kdir = knowledgeDir();
+      const kfiles = fs.existsSync(kdir) ? fs.readdirSync(kdir).filter((f) => f.endsWith(".md")) : [];
+      const notes = readNotes();
+      if (a.action === "collect") {
+        const secs = sectionsOf(notes).map((x) => ({ ...x, auto: AUTO_SECTIONS.includes(x.title), chars: x.text.length }));
+        const know = kfiles.map((f) => { const t = fs.readFileSync(path.join(kdir, f), "utf8"); return { topic: f.replace(/\.md$/, ""), chars: t.length, text: t }; });
+        return text({
+          motionNotes: secs.map((x) => (x.auto ? { title: x.title, auto: true, chars: x.chars, note: "tự tạo lại — không viết gọn" } : x)),
+          knowledge: know,
+          totalChars: notes.length + know.reduce((n, k) => n + k.chars, 0),
+          next: "Viết gọn từng mục (không bỏ quy tắc, giữ số liệu, gộp trùng; mâu thuẫn → hỏi người dùng), cho người dùng xem trước bản gọn, rồi gọi action apply.",
+        });
+      }
+      if (!a.sections.length && !a.knowledge.length) throw new Error("apply cần sections hoặc knowledge.");
+      const bad = a.sections.filter((x) => AUTO_SECTIONS.includes(x.title));
+      if (bad.length) throw new Error(`Không viết gọn mục tự động: ${bad.map((x) => x.title).join(", ")}.`);
+      // sao lưu trước khi ghi
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const bdir = path.join(dataDir(), "backups", stamp);
+      fs.mkdirSync(path.join(bdir, "knowledge"), { recursive: true });
+      fs.writeFileSync(path.join(bdir, "motion-notes.md"), notes);
+      for (const f of kfiles) fs.copyFileSync(path.join(kdir, f), path.join(bdir, "knowledge", f));
+      let next = notes;
+      for (const sec of a.sections) next = setSection(next, sec.title, sec.text);
+      writeNotes(next);
+      fs.mkdirSync(kdir, { recursive: true });
+      const kOut = [];
+      for (const k of a.knowledge) {
+        const f = path.join(kdir, recipeSlug(k.topic) + ".md");
+        const before = fs.existsSync(f) ? fs.readFileSync(f, "utf8").length : 0;
+        fs.writeFileSync(f, k.text.trim() + "\n");
+        kOut.push({ topic: k.topic, before, after: k.text.trim().length + 1 });
+      }
+      return text({ backup: bdir, motionNotes: { before: notes.length, after: next.length }, knowledge: kOut });
     }
   );
 
