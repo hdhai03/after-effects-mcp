@@ -2,8 +2,8 @@
   "manifest_version": "0.3",
   "name": "after-effects-mcp",
   "display_name": "After Effects MCP",
-  "version": "1.13.0",
-  "description": "Cho Claude điều khiển Adobe After Effects trên macOS: comp, layer, keyframe với easing chính xác, animate chữ, shape, camera, học từ video ref, thư viện công thức, render.",
+  "version": "1.14.0",
+  "description": "Cho Claude điều khiển Adobe After Effects trên macOS và Windows: comp, layer, keyframe với easing chính xác, animate chữ, shape, camera, học từ video ref, thư viện công thức, render.",
   "author": {
     "name": "Hoàng Đức Hải"
   },
@@ -289,8 +289,8 @@
   "user_config": {
     "ae_app_name": {
       "type": "string",
-      "title": "Tên app After Effects (tuỳ chọn)",
-      "description": "Để trống để tự tìm bản mới nhất trong /Applications. Ví dụ: Adobe After Effects 2026",
+      "title": "After Effects (tuỳ chọn)",
+      "description": "Để trống để tự tìm bản mới nhất. macOS: tên app, vd Adobe After Effects 2026. Windows: tên thư mục (Adobe After Effects 2026) hoặc đường dẫn đầy đủ tới AfterFX.exe.",
       "required": false,
       "default": ""
     },
@@ -326,7 +326,8 @@
   },
   "compatibility": {
     "platforms": [
-      "darwin"
+      "darwin",
+      "win32"
     ]
   },
   "license": "MIT"

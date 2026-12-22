@@ -2,7 +2,7 @@
 
 Cho Claude điều khiển Adobe After Effects: tạo comp, layer, keyframe, expression, effect, xem trước frame và render.
 Có hai cách dùng:
-- **MCP server** cho Claude Desktop / Claude Code (macOS).
+- **MCP server** cho Claude Desktop / Claude Code (macOS và Windows).
 - **Panel chat trong After Effects** (macOS và Windows): chat với Claude ngay trong AE, gõ `@` hoặc chọn layer/effect trong timeline để nhắc tới chúng.
 
 ## Cài nhanh (không cần build)
@@ -33,11 +33,12 @@ Mọi thay đổi Claude làm đều là một bước Undo (Cmd/Ctrl+Z).
 
 **Cách hoạt động:** panel chạy lệnh trong AE bằng `evalScript` của CEP, không qua osascript. Với Claude Code, panel mở một MCP endpoint HTTP trên `127.0.0.1`, có token bảo vệ, rồi chạy `claude -p` trỏ vào đó; Claude Code chỉ được dùng các tool AE (`--tools ""`), không có Bash hay Edit. Cả hai cách dùng chung bộ tool với MCP server.
 
-## MCP server cho Claude Desktop (macOS)
-1. `npm install && npm run pack`
-2. Bấm đúp `dist/After-Effects-MCP.mcpb` → Install trong Claude Desktop.
-3. Trong AE: *Settings → Scripting & Expressions →* bật **Allow Scripts to Write Files and Access Network**.
-4. Lần đầu dùng, cho phép Claude điều khiển After Effects khi macOS hỏi (System Settings → Privacy & Security → Automation).
+## MCP server cho Claude Desktop (macOS và Windows)
+1. Tải `After-Effects-MCP-v….mcpb` ở trang Releases (hoặc tự build: `npm install && npm run pack`).
+2. Bấm đúp file `.mcpb` → Install trong Claude Desktop.
+3. Trong AE bật **Allow Scripts to Write Files and Access Network**: macOS *After Effects → Settings → Scripting & Expressions*, Windows *Edit → Preferences → Scripting & Expressions*.
+4. macOS: lần đầu dùng, cho phép Claude điều khiển After Effects khi macOS hỏi (System Settings → Privacy & Security → Automation).
+5. Windows: mở After Effects trước khi chat (Claude gửi lệnh vào AE đang chạy bằng `AfterFX.exe -r`, không tự mở AE). Không tìm thấy AE thì điền đường dẫn `AfterFX.exe` trong phần cài đặt của extension, vd `C:\Program Files\Adobe\Adobe After Effects 2026\Support Files\AfterFX.exe`.
 
 ## Dùng với Claude Code (không cần .mcpb)
 ```
