@@ -2,6 +2,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { PICKERS, prettyModel } from "./models.js";
 import { createTools, filterTools, exposeTools } from "../../server/tools.js";
 import { runJsx, getSelection, listLayers, revealLayer, onSlow, isBusy } from "./ae.js";
 import { MentionRegistry, buildUserMessage, selectionRefs, suggestionRefs, baseLabel } from "./mentions.js";
@@ -20,7 +21,7 @@ const VERSION = pkg.version;
 const $ = (id) => document.getElementById(id);
 
 // ---------- Cài đặt (localStorage của panel) ----------
-const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "", readOnly: false, allowRunJsx: true, figmaToken: "", allTools: false };
+const DEFAULTS = { backend: "claude-code", apiKey: "", model: "claude-opus-5-5", effort: "medium", claudePath: "", ccModel: "", ccEffort: "", readOnly: false, allowRunJsx: true, figmaToken: "", allTools: false };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("ae-claude-settings") || "{}") };
 const saveSettings = () => { localStorage.setItem("ae-claude-settings", JSON.stringify(settings)); applyEnv(); };
 // Tool Figma đọc token từ biến môi trường của tiến trình Node (panel và MCP server dùng chung code)
@@ -181,12 +182,13 @@ function createAssistantView() {
       el.appendChild(s);
       scrollDown();
     },
-    done(costUsd) {
+    done(costUsd, model) {
       endThinking();
-      if (typeof costUsd === "number" && costUsd > 0) {
+      const info = [prettyModel(model), typeof costUsd === "number" && costUsd > 0 ? `≈ $${costUsd.toFixed(4)}` : ""].filter(Boolean).join(" · ");
+      if (info) {
         const c = document.createElement("div");
         c.className = "cost";
-        c.textContent = `≈ $${costUsd.toFixed(4)}`;
+        c.textContent = info;
         el.appendChild(c);
       }
     },
@@ -224,6 +226,7 @@ async function send() {
   addUserMessage(text, images);
   setBusy(true);
   const view = createAssistantView();
+  let usedModel = "";
   controller = new AbortController();
   try {
     let selection = lastSelection;
@@ -250,7 +253,8 @@ async function send() {
         else if (ev.type === "tool_start") { view.toolStart(ev); noteAnimated(ev); }
         else if (ev.type === "tool_end") view.toolEnd(ev);
         else if (ev.type === "status") view.status(ev.text);
-        else if (ev.type === "done") view.done(ev.costUsd);
+        else if (ev.type === "done") view.done(ev.costUsd, usedModel);
+        else if (ev.type === "model") usedModel = ev.model;
       },
     });
   } catch (err) {
@@ -444,14 +448,30 @@ refreshSelection();
 
 // ---------- Cài đặt + chat mới ----------
 const settingsEl = $("settings");
-const FIELDS = ["backend", "apiKey", "model", "effort", "claudePath", "ccModel", "figmaToken", "readOnly", "allowRunJsx", "allTools"];
+const FIELDS = ["backend", "apiKey", "model", "claudePath", "ccModel", "figmaToken", "readOnly", "allowRunJsx", "allTools"];
 const isCheck = (el) => el.type === "checkbox";
 
 function syncSettingsForm() {
   for (const f of FIELDS) { const el = $("s-" + f); if (isCheck(el)) el.checked = !!settings[f]; else el.value = settings[f]; }
   for (const el of settingsEl.querySelectorAll("[data-for]")) el.hidden = el.dataset.for !== settings.backend;
   $("backend-badge").textContent = (settings.backend === "api" ? "API" : "Claude Code") + (settings.readOnly ? " · chỉ đọc" : "");
+  syncPickers();
 }
+// Hai ô chọn nhanh dưới khung chat: model + effort của kết nối đang dùng (áp dụng từ tin nhắn sau)
+function fillSelect(el, options, value) {
+  const list = options.some(([v]) => v === value) ? options : [...options, [value, value]]; // model tự nhập trong ⚙
+  el.innerHTML = list.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join("");
+  el.value = value;
+}
+const picker = () => PICKERS[settings.backend] || PICKERS["claude-code"];
+function syncPickers() {
+  const p = picker();
+  fillSelect($("q-model"), p.models, settings[p.modelField] || p.fallbackModel || p.models[0][0]);
+  fillSelect($("q-effort"), p.efforts, settings[p.effortField] || p.efforts[0][0]);
+}
+$("q-model").addEventListener("change", (e) => { settings[picker().modelField] = e.target.value; saveSettings(); syncSettingsForm(); });
+$("q-effort").addEventListener("change", (e) => { settings[picker().effortField] = e.target.value; saveSettings(); });
+
 for (const f of FIELDS) {
   $("s-" + f).addEventListener("change", (e) => {
     const changedBackend = f === "backend" && settings.backend !== e.target.value;

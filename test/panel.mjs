@@ -11,7 +11,8 @@ import { createTools } from "../server/tools.js";
 import { buildScript, checkSyntax } from "../server/jsx.js";
 import { MentionRegistry, buildUserMessage, selectionRefs, suggestionRefs, leafProps } from "../panel/src/mentions.js";
 import { startMcpHttpServer } from "../panel/src/mcp-http.js";
-import { buildClaudeArgs } from "../panel/src/backends/claude-code.js";
+import { buildClaudeArgs, createClaudeCodeBackend } from "../panel/src/backends/claude-code.js";
+import { modelParams, prettyModel } from "../panel/src/models.js";
 import { toolJsonSchema } from "../panel/src/schema.js";
 import { READ_ONLY_TOOLS } from "../server/tools.js";
 
@@ -151,13 +152,35 @@ await test("tiết kiệm token: mặc định chỉ gửi tool cốt lõi + ae_
 
 // --- Claude Code ---
 await test("buildClaudeArgs", () => {
-  const a = buildClaudeArgs({ mcpConfigFile: "/t/m.json", systemPromptFile: "/t/s.txt", sessionId: "abc", model: "opus" });
+  const a = buildClaudeArgs({ mcpConfigFile: "/t/m.json", systemPromptFile: "/t/s.txt", sessionId: "abc", model: "opus", effort: "high" });
   const s = a.join(" ");
-  for (const f of ["-p", "--output-format stream-json", "--verbose", "--include-partial-messages", "--mcp-config /t/m.json", "--strict-mcp-config", "--allowedTools mcp__after-effects", "--append-system-prompt-file /t/s.txt", "--model opus", "--resume abc"]) {
+  for (const f of ["-p", "--output-format stream-json", "--verbose", "--include-partial-messages", "--mcp-config /t/m.json", "--strict-mcp-config", "--allowedTools mcp__after-effects", "--append-system-prompt-file /t/s.txt", "--model opus", "--effort high", "--resume abc"]) {
     assert.ok(s.includes(f), f);
   }
   assert.equal(a[a.indexOf("--tools") + 1], "");
   assert.ok(!buildClaudeArgs({ mcpConfigFile: "m", systemPromptFile: "s", restrictTools: false }).includes("--tools"));
+  assert.ok(!buildClaudeArgs({ mcpConfigFile: "m", systemPromptFile: "s", model: "", effort: "" }).some((x) => /--(model|effort)/.test(x))); // mặc định: để Claude Code tự chọn
+});
+
+await test("Claude Code: gửi --model/--effort đã chọn; bản cũ không có --effort thì tự chạy lại không có cờ này", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-claude-"));
+  const bin = path.join(dir, "claude"), logf = path.join(dir, "log");
+  fs.writeFileSync(bin, `#!/bin/sh\necho "$@" >> "${logf}"\ncat > /dev/null\ncase "$*" in *--effort*) echo "error: unknown option '--effort'" >&2; exit 1;; esac\necho '{"type":"system","subtype":"init","session_id":"s1","model":"claude-opus-5-6","mcp_servers":[]}'\necho '{"type":"result","subtype":"success","total_cost_usd":0.01}'\n`, { mode: 0o755 });
+  const be = createClaudeCodeBackend({ getSystemPrompt: () => "x", getSettings: () => ({ claudePath: bin, ccModel: "opus", ccEffort: "high" }), getMcp: async () => ({ url: "http://127.0.0.1:1", token: "t" }), workDir: dir });
+  const evs = [];
+  await be.send({ content: "hi", onEvent: (e) => evs.push(e), signal: new AbortController().signal });
+  const runs = fs.readFileSync(logf, "utf8").trim().split("\n");
+  assert.equal(runs.length, 2);
+  assert.ok(/--model opus --effort high/.test(runs[0]) && !/--effort/.test(runs[1]) && /--model opus/.test(runs[1]));
+  assert.ok(evs.some((e) => e.type === "model" && e.model === "claude-opus-5-6") && evs.some((e) => e.type === "done"));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+await test("modelParams / prettyModel theo từng model", () => {
+  assert.equal(modelParams("claude-opus-5-6").thinking.block_binding.prefix_mismatch_behavior, "drop_block");
+  assert.equal(modelParams("claude-haiku-5-5").fallbacks, undefined);
+  assert.deepEqual(modelParams("claude-opus-4-8"), { thinking: { type: "adaptive", display: "summarized" }, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" });
+  assert.deepEqual(["claude-opus-5-6", "claude-sonnet-5-20260101", "la-lam", ""].map(prettyModel), ["Opus 5.6", "Sonnet 5", "la-lam", ""]);
 });
 
 console.log(`\n${passed} test panel ok`);

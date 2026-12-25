@@ -110,3 +110,7 @@ details.thinking div { white-space: pre-wrap; font-size: 11px; padding: 2px 0 2p
 .legend { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; }
 .legend span { display: inline-flex; align-items: center; gap: 4px; }
 .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+#pickers { width: 100%; display: flex; gap: 6px; }
+#pickers select { min-width: 0; max-width: 50%; font: inherit; font-size: 11px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; cursor: pointer; }
+#pickers select:hover { color: var(--fg); border-color: #666; }
+#pickers option { color: var(--fg); background: var(--bg2); }

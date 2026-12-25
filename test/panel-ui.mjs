@@ -132,7 +132,9 @@ if (shotDir) await page.screenshot({ path: path.join(shotDir, "panel-chat.png") 
 assert.equal(requests.length, 2);
 const first = requests[0].body;
 assert.equal(first.model, "claude-opus-5-5");
-assert.deepEqual(first.thinking, { type: "adaptive", display: "summarized" });
+assert.deepEqual(first.thinking, { type: "adaptive", display: "summarized", block_binding: { prefix_mismatch_behavior: "drop_block" } });
+assert.equal(first.output_config.effort, "medium");
+assert.equal(await page.textContent(".msg.assistant .cost"), "Opus 5.5");
 assert.equal(first.fallbacks, "default");
 assert.match(requests[0].headers["anthropic-beta"], /server-side-fallback-2026-07-01/);
 const { CORE_TOOLS } = await import(path.join(root, "server/tools.js"));
@@ -152,6 +154,14 @@ assert.ok(scripts.some((s) => s.includes('"Glow Intensity"') && s.includes("begi
 assert.equal(await page.$$eval(".msg.assistant .mention", (e) => e.length), 3);
 assert.deepEqual(errors, []);
 
+// Chọn nhanh model + effort dưới ô chat → áp dụng cho lượt sau và được lưu lại
+assert.equal(await page.inputValue("#q-model"), "claude-opus-5-5");
+await page.selectOption("#q-model", "claude-haiku-5-5");
+await page.selectOption("#q-effort", "high");
+assert.equal(await page.inputValue("#s-model"), "claude-haiku-5-5");
+const savedSet = await page.evaluate(() => JSON.parse(localStorage.getItem("ae-claude-settings")));
+assert.deepEqual([savedSet.model, savedSet.effort], ["claude-haiku-5-5", "high"]);
+
 // Bật "Chỉ đọc" trong Cài đặt → lượt sau chỉ gửi tool đọc và prompt có dòng READ-ONLY
 await page.click("#toggle-settings");
 await page.check("#s-readOnly");
@@ -162,6 +172,7 @@ await page.keyboard.press("Enter");
 await page.waitForFunction(() => document.querySelectorAll(".msg.assistant .text").length === 3);
 const third = requests[2].body;
 assert.equal(third.tools.length, [...READ_ONLY_TOOLS].filter((n) => CORE_TOOLS.has(n)).length + 2);
+assert.deepEqual([third.model, third.output_config.effort, third.fallbacks], ["claude-haiku-5-5", "high", undefined]);
 assert.match(third.system, /READ-ONLY MODE/);
 assert.equal(third.messages.length, 5); // hội thoại vẫn tiếp tục
 await page.click("#toggle-settings");

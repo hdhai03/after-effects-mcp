@@ -60,6 +60,9 @@ claude mcp add after-effects -- node "$(pwd)/server/index.js"
 | **Kiểm tra & xuất** | `ae_self_test` · `ae_preview_frame` · `ae_find_expression_errors` · `ae_undo` · `ae_render` (MP4/MOV/PNG/GIF, chạy nền) · `ae_render_status` · `ae_save_project` |
 | **Tuỳ ý** | `ae_run_jsx` (tắt được) |
 
+## Chọn model và effort trong panel
+Hai ô dưới khung chat đổi model và mức suy nghĩ (effort), áp dụng từ tin nhắn sau. Mỗi kết nối nhớ lựa chọn riêng. Cuối mỗi câu trả lời có ghi model đã dùng. Model ngoài danh sách: nhập tên trong ⚙.
+
 ## Tiết kiệm token
 Mỗi lượt chat chỉ gửi kèm ~24 tool hay dùng (mô tả tiếng Anh ngắn); các tool khác Claude gọi qua `ae_call` khi cần. Phần gửi kèm mỗi lượt giảm từ ~80.000 xuống ~25.000 ký tự. Muốn gửi đủ mọi tool: ⚙ → **Gửi đủ mọi tool** (panel) hoặc tuỳ chọn *Gửi đủ mọi tool cho Claude* (Claude Desktop). Ghi chú dài dần thì bấm ⚙ → **🗜 Tổng hợp ghi chú**: Claude gộp ý trùng, viết gọn, cho bạn duyệt rồi mới lưu (bản cũ được sao lưu trong `~/Documents/AE Claude/backups/`).
 

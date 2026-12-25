@@ -53,7 +53,7 @@ export function resolveClaudeBinary(configured) {
 }
 
 /** Tham số dòng lệnh cho một lượt chat. Các file cấu hình được ghi ra workDir để tránh lỗi trích dẫn trên Windows. */
-export function buildClaudeArgs({ mcpConfigFile, systemPromptFile, sessionId, model, restrictTools = true }) {
+export function buildClaudeArgs({ mcpConfigFile, systemPromptFile, sessionId, model, effort, restrictTools = true }) {
   const args = [
     "-p",
     "--input-format", "stream-json", // tin nhắn gửi qua stdin dạng JSON để kèm được ảnh
@@ -68,6 +68,7 @@ export function buildClaudeArgs({ mcpConfigFile, systemPromptFile, sessionId, mo
   // Chỉ cho Claude dùng tool AE, không dùng Bash/Edit… của Claude Code.
   if (restrictTools) args.push("--tools", "");
   if (model) args.push("--model", model);
+  if (effort) args.push("--effort", effort);
   if (sessionId) args.push("--resume", sessionId);
   return args;
 }
@@ -113,6 +114,7 @@ export function createClaudeCodeBackend({ getSystemPrompt, getSettings, getMcp, 
         try { ev = JSON.parse(line); } catch { return; }
         if (ev.session_id) sessionId = ev.session_id;
         if (ev.type === "system" && ev.subtype === "init") {
+          if (ev.model) onEvent({ type: "model", model: ev.model });
           const s = (ev.mcp_servers || []).find((m) => m.name === MCP_NAME);
           if (s && s.status !== "connected") onEvent({ type: "status", text: `Claude Code chưa kết nối được tới AE (${s.status}).` });
         } else if (ev.type === "stream_event" && ev.event) {
@@ -186,18 +188,25 @@ export function createClaudeCodeBackend({ getSystemPrompt, getSettings, getMcp, 
       );
       fs.writeFileSync(systemPromptFile, getSystemPrompt());
 
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const args = buildClaudeArgs({ mcpConfigFile, systemPromptFile, sessionId, model: s.ccModel, restrictTools });
+      let effort = s.ccEffort;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const args = buildClaudeArgs({ mcpConfigFile, systemPromptFile, sessionId, model: s.ccModel, effort, restrictTools });
         const r = await runOnce({ content, onEvent, signal, bin, args });
         if (r.ok) return;
         // Bản Claude Code cũ chưa có --tools: chạy lại không có cờ này.
         if (restrictTools && /unknown option.*--tools/i.test(r.stderr)) { restrictTools = false; continue; }
+        if (effort && /unknown option.*--effort/i.test(r.stderr)) {
+          effort = "";
+          onEvent({ type: "status", text: "Bản Claude Code này chưa hỗ trợ chọn effort, đang dùng mức mặc định. Chạy `claude update` để cập nhật." });
+          continue;
+        }
         if (/not logged in|login|authenticat/i.test(r.stderr)) {
           throw new Error("Claude Code chưa đăng nhập. Mở Terminal, chạy `claude` và đăng nhập, rồi thử lại.");
         }
         if (sessionId && /session|resume/i.test(r.stderr)) { sessionId = null; continue; }
         throw new Error(`Claude Code thoát với mã ${r.code}: ${(r.stderr || "").trim().slice(-800) || "(không có thông báo)"}`);
       }
+      throw new Error("Không chạy được Claude Code sau nhiều lần thử. Cập nhật bằng lệnh `claude update` rồi thử lại.");
     },
   };
 }

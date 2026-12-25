@@ -1,5 +1,6 @@
 // Backend "API key": gọi Claude API bằng @anthropic-ai/sdk, vòng lặp tool tự quản lý, tool chạy trong AE qua evalScript.
 import Anthropic from "@anthropic-ai/sdk";
+import { modelParams } from "../models.js";
 import { toolJsonSchema, parseArgs, formatZodError } from "../schema.js";
 
 /** Kết quả tool dạng MCP ({content:[text|image], isError}) → nội dung tool_result của Claude API. */
@@ -78,6 +79,7 @@ export function createApiBackend({ getTools, getSystemPrompt, getSettings }) {
       const s = getSettings();
       if (!s.apiKey) throw new Error("Chưa có API key. Mở Cài đặt (⚙) để nhập, hoặc chuyển sang backend Claude Code.");
       // Panel là trang cục bộ trong AE trên máy người dùng: key nằm trong localStorage của panel.
+      const model = s.model || "claude-opus-5-5";
       const client = new Anthropic({ apiKey: s.apiKey, dangerouslyAllowBrowser: true });
       syncTools();
       messages.push({ role: "user", content });
@@ -86,17 +88,14 @@ export function createApiBackend({ getTools, getSystemPrompt, getSettings }) {
       for (;;) {
         const stream = client.beta.messages.stream(
           {
-            model: s.model || "claude-opus-5-5",
+            model,
             max_tokens: 64000,
             system: getSystemPrompt(),
             tools: apiTools,
             messages,
-            thinking: { type: "adaptive", display: "summarized" },
             output_config: { effort: s.effort || "medium" },
             cache_control: { type: "ephemeral" },
-            // Nếu model từ chối vì bộ lọc an toàn, API tự chạy lại trên model dự phòng.
-            betas: ["server-side-fallback-2026-07-01"],
-            fallbacks: "default",
+            ...modelParams(model), // thinking, betas, fallbacks
           },
           { signal }
         );
@@ -114,6 +113,7 @@ export function createApiBackend({ getTools, getSystemPrompt, getSettings }) {
           continue;
         }
 
+        onEvent({ type: "model", model: message.model }); // model thật sự trả lời
         const toolUses = message.content.filter((b) => b.type === "tool_use");
 
         if (message.stop_reason === "max_tokens" && toolUses.length) {
