@@ -457,20 +457,71 @@ function syncSettingsForm() {
   $("backend-badge").textContent = (settings.backend === "api" ? "API" : "Claude Code") + (settings.readOnly ? " · chỉ đọc" : "");
   syncPickers();
 }
-// Hai ô chọn nhanh dưới khung chat: model + effort của kết nối đang dùng (áp dụng từ tin nhắn sau)
-function fillSelect(el, options, value) {
-  const list = options.some(([v]) => v === value) ? options : [...options, [value, value]]; // model tự nhập trong ⚙
-  el.innerHTML = list.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join("");
-  el.value = value;
-}
+// Hai ô chọn nhanh dưới khung chat: model + effort của kết nối đang dùng (áp dụng từ tin nhắn sau).
+// Menu tự vẽ, mở LÊN TRÊN: menu của <select> trong CEP bị cắt ở mép dưới panel.
+const pickerMenu = $("picker-menu");
+let openPicker = null;
 const picker = () => PICKERS[settings.backend] || PICKERS["claude-code"];
-function syncPickers() {
-  const p = picker();
-  fillSelect($("q-model"), p.models, settings[p.modelField] || p.fallbackModel || p.models[0][0]);
-  fillSelect($("q-effort"), p.efforts, settings[p.effortField] || p.efforts[0][0]);
+function pickerInfo(id) {
+  const p = picker(), isModel = id === "q-model";
+  const field = isModel ? p.modelField : p.effortField, base = isModel ? p.models : p.efforts;
+  const value = settings[field] || (isModel && p.fallbackModel) || base[0][0];
+  const options = base.some(([v]) => v === value) ? base : [...base, [value, value]]; // model tự nhập trong ⚙
+  return { field, value, options };
 }
-$("q-model").addEventListener("change", (e) => { settings[picker().modelField] = e.target.value; saveSettings(); syncSettingsForm(); });
-$("q-effort").addEventListener("change", (e) => { settings[picker().effortField] = e.target.value; saveSettings(); });
+function syncPickers() {
+  closePicker();
+  for (const id of ["q-model", "q-effort"]) {
+    const { value, options } = pickerInfo(id);
+    $(id).dataset.value = value;
+    $(id).querySelector("span").textContent = options.find(([v]) => v === value)[1].split(" — ")[0];
+  }
+}
+function closePicker(focus = false) {
+  if (!openPicker) return;
+  const btn = $(openPicker);
+  btn.setAttribute("aria-expanded", "false");
+  pickerMenu.hidden = true;
+  openPicker = null;
+  if (focus) btn.focus();
+}
+function togglePicker(id) {
+  if (openPicker === id) return closePicker();
+  closePicker();
+  const { field, value, options } = pickerInfo(id), btn = $(id);
+  pickerMenu.innerHTML = "";
+  for (const [v, label] of options) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.value = v;
+    b.setAttribute("role", "menuitemradio");
+    b.setAttribute("aria-checked", String(v === value));
+    b.textContent = label;
+    b.addEventListener("click", () => { settings[field] = v; saveSettings(); closePicker(true); syncSettingsForm(); });
+    pickerMenu.appendChild(b);
+  }
+  // không cao quá phần panel phía trên hai ô (panel thấp thì cuộn trong menu)
+  pickerMenu.style.maxHeight = Math.max(60, btn.getBoundingClientRect().top - 12) + "px";
+  pickerMenu.style.left = btn.offsetLeft + "px";
+  pickerMenu.hidden = false;
+  // không tràn mép phải khi panel hẹp
+  const over = pickerMenu.getBoundingClientRect().right - (window.innerWidth - 8);
+  if (over > 0) pickerMenu.style.left = Math.max(0, btn.offsetLeft - over) + "px";
+  btn.setAttribute("aria-expanded", "true");
+  openPicker = id;
+  (pickerMenu.querySelector("[aria-checked=true]") || pickerMenu.firstChild).focus();
+}
+for (const id of ["q-model", "q-effort"]) $(id).addEventListener("click", () => togglePicker(id));
+pickerMenu.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.preventDefault(); closePicker(true); }
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  e.preventDefault();
+  const items = [...pickerMenu.children], i = items.indexOf(document.activeElement);
+  items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+});
+document.addEventListener("mousedown", (e) => { if (openPicker && !$("pickers").contains(e.target)) closePicker(); });
+window.addEventListener("blur", () => closePicker());
+window.addEventListener("resize", () => closePicker());
 
 for (const f of FIELDS) {
   $("s-" + f).addEventListener("change", (e) => {

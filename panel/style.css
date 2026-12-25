@@ -110,7 +110,11 @@ details.thinking div { white-space: pre-wrap; font-size: 11px; padding: 2px 0 2p
 .legend { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; }
 .legend span { display: inline-flex; align-items: center; gap: 4px; }
 .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-#pickers { width: 100%; display: flex; gap: 6px; }
-#pickers select { min-width: 0; max-width: 50%; font: inherit; font-size: 11px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; cursor: pointer; }
-#pickers select:hover { color: var(--fg); border-color: #666; }
-#pickers option { color: var(--fg); background: var(--bg2); }
+#pickers { position: relative; width: 100%; display: flex; gap: 6px; }
+#pickers > button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--dim); background: transparent; padding: 2px 7px; }
+#pickers > button:hover, #pickers > button[aria-expanded="true"] { color: var(--fg); border-color: #666; }
+#picker-menu { position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 6; max-width: 100%; overflow-y: auto; padding: 3px; background: var(--bg2); border: 1px solid #555; border-radius: 5px; box-shadow: 0 -4px 14px rgba(0,0,0,.45); display: flex; flex-direction: column; }
+#picker-menu[hidden] { display: none; }
+#picker-menu button { flex: none; text-align: left; border: 0; background: transparent; padding: 5px 10px 5px 24px; position: relative; }
+#picker-menu button:hover, #picker-menu button:focus { background: var(--bg3); outline: none; }
+#picker-menu button[aria-checked="true"]::before { content: "✓"; position: absolute; left: 8px; color: var(--accent); }

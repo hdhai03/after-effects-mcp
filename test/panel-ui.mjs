@@ -155,9 +155,24 @@ assert.equal(await page.$$eval(".msg.assistant .mention", (e) => e.length), 3);
 assert.deepEqual(errors, []);
 
 // Chọn nhanh model + effort dưới ô chat → áp dụng cho lượt sau và được lưu lại
-assert.equal(await page.inputValue("#q-model"), "claude-opus-5-5");
-await page.selectOption("#q-model", "claude-haiku-5-5");
-await page.selectOption("#q-effort", "high");
+assert.equal(await page.getAttribute("#q-model", "data-value"), "claude-opus-5-5");
+await page.click("#q-model");
+await page.click('#picker-menu [data-value="claude-haiku-5-5"]');
+// menu mở lên trên và nằm trọn trong panel, kể cả khi panel thấp / hẹp
+for (const size of [{ width: 380, height: 640 }, { width: 220, height: 260 }]) {
+  await page.setViewportSize(size);
+  await page.click("#q-effort");
+  const box = await page.$eval("#picker-menu", (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, document.getElementById("q-effort").getBoundingClientRect().top - r.bottom]; });
+  assert.ok(box.every((v) => v >= 0), JSON.stringify(box));
+  if (shotDir) await page.screenshot({ path: path.join(shotDir, `panel-effort-${size.width}.png`) });
+  await page.keyboard.press("Escape");
+  assert.equal(await page.isHidden("#picker-menu"), true);
+}
+await page.setViewportSize({ width: 380, height: 640 });
+await page.click("#q-effort");
+await page.keyboard.press("ArrowDown"); // medium → high
+await page.keyboard.press("Enter");
+assert.equal(await page.textContent("#q-effort span"), "high");
 assert.equal(await page.inputValue("#s-model"), "claude-haiku-5-5");
 const savedSet = await page.evaluate(() => JSON.parse(localStorage.getItem("ae-claude-settings")));
 assert.deepEqual([savedSet.model, savedSet.effort], ["claude-haiku-5-5", "high"]);

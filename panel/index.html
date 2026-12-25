@@ -74,8 +74,9 @@
       <textarea id="input" rows="3" placeholder="Nhắn Claude… (@ nhắc layer/effect · dán/kéo ảnh, video ref · Enter gửi)"></textarea>
       <button id="send" class="primary">Gửi</button>
       <div id="pickers">
-        <select id="q-model" title="Model (áp dụng từ tin nhắn sau)"></select>
-        <select id="q-effort" title="Effort: mức suy nghĩ — cao hơn thì kỹ hơn nhưng chậm và tốn hơn"></select>
+        <div id="picker-menu" role="menu" hidden></div>
+        <button id="q-model" type="button" aria-haspopup="menu" aria-expanded="false" title="Model (áp dụng từ tin nhắn sau)"><span></span> ▴</button>
+        <button id="q-effort" type="button" aria-haspopup="menu" aria-expanded="false" title="Effort: mức suy nghĩ — cao hơn thì kỹ hơn nhưng chậm và tốn hơn"><span></span> ▴</button>
       </div>
     </div>
   </div>
