@@ -209,6 +209,13 @@ const sendBtn = $("send");
 let busy = false;
 let controller = null;
 let lastSelection = null;
+let runningTool = ""; // tool Claude đang chạy, để cảnh báo "AE đang bận" nói rõ đang chờ gì
+/** Chờ promise nhưng bấm Dừng là thoát ngay (evalScript không huỷ được). */
+const orAbort = (promise, signal) => new Promise((res, rej) => {
+  if (signal.aborted) return rej(new Error("aborted"));
+  signal.addEventListener("abort", () => rej(new Error("aborted")), { once: true });
+  promise.then(res, rej);
+});
 
 function setBusy(b) {
   busy = b;
@@ -230,18 +237,18 @@ async function send() {
   controller = new AbortController();
   try {
     let selection = lastSelection;
-    try { selection = await getSelection(); } catch {}
+    try { selection = await orAbort(getSelection(), controller.signal); } catch (e) { if (controller.signal.aborted) throw e; }
     // Học từ những lần người dùng tự chỉnh animation Claude làm lần trước (tự động, không tốn lượt của Claude)
     let learnedNote = "";
     if (!settings.readOnly) {
       try {
-        const r = await toolByName("ae_learn_from_edits").handler({ quiet: true });
+        const r = await orAbort(toolByName("ae_learn_from_edits").handler({ quiet: true }), controller.signal);
         const changes = JSON.parse(r.content[0].text).changes || [];
         if (changes.length) {
           view.status("Đã học từ chỉnh sửa của bạn: " + changes.join("; "));
           learnedNote = `<ae_learned_edits>\nNgười dùng đã tự chỉnh animation bạn làm lần trước (đã ghi vào mục "Bạn hay chỉnh"): ${changes.join("; ")}\n</ae_learned_edits>\n\n`;
         }
-      } catch {}
+      } catch (e) { if (controller.signal.aborted) throw e; }
     }
     const content = messageContent(learnedNote + buildUserMessage(text || "(xem ảnh đính kèm)", selection, registry), images);
     await backend().send({
@@ -250,8 +257,8 @@ async function send() {
       onEvent: (ev) => {
         if (ev.type === "text") view.text(ev.delta);
         else if (ev.type === "thinking") view.thinking(ev.delta);
-        else if (ev.type === "tool_start") { view.toolStart(ev); noteAnimated(ev); }
-        else if (ev.type === "tool_end") view.toolEnd(ev);
+        else if (ev.type === "tool_start") { view.toolStart(ev); noteAnimated(ev); runningTool = ev.name === "ae_call" && ev.input ? ev.input.tool : ev.name; }
+        else if (ev.type === "tool_end") { view.toolEnd(ev); runningTool = ""; }
         else if (ev.type === "status") view.status(ev.text);
         else if (ev.type === "done") view.done(ev.costUsd, usedModel);
         else if (ev.type === "model") usedModel = ev.model;
@@ -261,7 +268,8 @@ async function send() {
     if (controller.signal.aborted) view.status("Đã dừng.");
     else view.error(settings.backend === "api" ? describeApiError(err) : String((err && err.message) || err));
   } finally {
-    await snapshotAnimated();
+    runningTool = "";
+    if (!isBusy()) await snapshotAnimated(); // AE còn kẹt (vừa bấm Dừng) thì để lượt sau
     setBusy(false);
     controller = null;
     persistChat();
@@ -436,14 +444,26 @@ function learnSelection(sel) {
 async function refreshSelection() {
   if (busy || document.hidden || isBusy()) return;
   try {
-    lastSelection = await getSelection();
+    lastSelection = await getSelection({ background: true });
     switchProject(lastSelection.project);
     renderSelection(lastSelection);
   } catch (e) {
+    if (isBusy()) return; // AE đang bận: giữ nguyên thanh "Đang chọn", đọc lại sau
     if (!lastSelKey.startsWith("ERR")) { lastSelKey = "ERR"; selBar.innerHTML = `<span class="label">${esc(e.message || e)}</span>`; }
   }
 }
-setInterval(refreshSelection, 1000);
+// Chỉ đọc định kỳ khi người dùng vừa dùng panel; để yên thì ngừng hẳn cho AE rảnh (AE hay render cache lúc nghỉ),
+// rê chuột hoặc bấm vào panel là đọc lại ngay.
+const IDLE_MS = 30000;
+let lastActive = Date.now();
+function wake() {
+  const wasIdle = Date.now() - lastActive > 1000;
+  lastActive = Date.now();
+  if (wasIdle) refreshSelection();
+}
+for (const ev of ["mousemove", "mousedown", "keydown", "wheel", "dragover"]) document.addEventListener(ev, wake, { passive: true });
+window.addEventListener("focus", wake);
+setInterval(() => { if (Date.now() - lastActive < IDLE_MS) refreshSelection(); }, 1000);
 refreshSelection();
 
 // ---------- Cài đặt + chat mới ----------
@@ -717,7 +737,20 @@ for (const el of [$("composer"), log]) {
 
 // ---------- Báo khi AE không phản hồi (thường do hộp thoại đang mở) ----------
 const aeWait = $("ae-wait");
-onSlow((slow) => { aeWait.hidden = !slow; });
+let waitTimer = null;
+onSlow((startedAt) => {
+  clearInterval(waitTimer);
+  aeWait.hidden = !startedAt;
+  if (!startedAt) return;
+  const show = () => {
+    const s = Math.round((Date.now() - startedAt) / 1000);
+    aeWait.textContent = runningTool
+      ? `AE đang chạy ${runningTool} (${s}s), tạm đứng là bình thường. Nếu có hộp thoại mở trong AE, hãy đóng nó.`
+      : `After Effects chưa phản hồi (${s}s): có thể đang render hoặc có hộp thoại mở. Bấm Dừng nếu không muốn chờ.`;
+  };
+  show();
+  waitTimer = setInterval(show, 1000);
+});
 
 // ---------- Mở ghi chú motion / thư viện ----------
 function openPath(p) {

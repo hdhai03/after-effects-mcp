@@ -95,6 +95,8 @@ await page.addInitScript(() => {
   ] };
   window.__adobe_cep__ = {
     evalScript(script, cb) {
+      window.__calls = (window.__calls || 0) + 1;
+      if (window.__hang) { (window.__held ||= []).push(cb); return; } // AE bận: không gọi lại
       let result = { done: true };
       if (script.includes("selectedProperties")) result = JSON.parse(JSON.stringify(selection));
       else if (script.includes("parade.numProperties")) result = layers;
@@ -104,6 +106,7 @@ await page.addInitScript(() => {
   };
 });
 
+await page.clock.install(); // thời gian vẫn trôi thật, cuối bài tua nhanh để thử lúc AE bận
 await page.goto("http://panel.local/index.html");
 await page.waitForSelector("#selection .chip");
 const chips = await page.$$eval("#selection .chip:not(.learn):not(.tool)", (els) => els.map((e) => e.textContent));
@@ -234,6 +237,35 @@ const learnMsg = requests[5].body.messages.at(-1).content;
 assert.match(learnMsg, /<ae_mentions>\n@Title = layer 3 "Title"[\s\S]*@BG = layer 5 "BG"/);
 assert.match(learnMsg, /Học cách mình animate @Title @BG: .*ae_learn_animation/);
 assert.match(requests[5].body.system, /you CAN save/);
+
+// AE bận trong lúc người dùng để yên: không cảnh báo, và ngừng hẳn việc hỏi AE sau 30s
+const waitHidden = () => page.isHidden("#ae-wait");
+await page.waitForFunction(() => !document.querySelector("#send.stop"));
+await page.mouse.move(100, 200);
+await page.evaluate(() => { window.__hang = true; });
+await page.clock.runFor(20000);
+assert.ok(await page.evaluate(() => window.__held.length) >= 1, "có lệnh đọc nền đang chờ");
+assert.equal(await waitHidden(), true, "lệnh nền không được hiện cảnh báo");
+await page.evaluate(() => { window.__hang = false; window.__held.splice(0).forEach((cb) => cb("{}")); });
+await page.clock.runFor(40000);
+const calls = await page.evaluate(() => window.__calls);
+await page.clock.runFor(60000);
+assert.equal(await page.evaluate(() => window.__calls), calls, "để yên thì không hỏi AE nữa");
+await page.mouse.move(120, 220); // rê chuột vào panel → đọc lại ngay
+await page.waitForFunction((n) => window.__calls > n, calls);
+// Người dùng gửi tin lúc AE bận: có cảnh báo kèm số giây, bấm Dừng thoát được ngay
+await page.clock.runFor(100);
+await page.evaluate(() => { window.__hang = true; });
+await page.fill("#input", "xin chào");
+await page.keyboard.press("Enter");
+await page.clock.runFor(22000);
+assert.match(await page.textContent("#ae-wait"), /chưa phản hồi \(\d+s\).*Bấm Dừng/);
+assert.equal(await waitHidden(), false);
+await page.click("#send");
+await page.waitForFunction(() => !document.querySelector("#send.stop"));
+assert.equal(requests.length, 6, "chưa gửi gì cho Claude");
+await page.evaluate(() => { window.__hang = false; window.__held.splice(0).forEach((cb) => cb("{}")); });
+await page.waitForFunction(() => document.querySelector("#ae-wait").hidden);
 assert.deepEqual(errors, []);
 
 await browser.close();
