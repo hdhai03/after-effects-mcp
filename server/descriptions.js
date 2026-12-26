@@ -58,6 +58,7 @@ export const GROUPS = {
       ae_try_change: "try a change, preview before/after, undo",
       ae_find_expression_errors: "list expression errors",
       ae_find_fonts: "search installed fonts",
+      ae_review: "review the whole video once and remember it: scene notes, ideas given/rejected; later only changed parts are looked at",
       ae_knowledge: "design knowledge: saas, explainer, design, workflow (+ user's)",
     },
   },

@@ -140,6 +140,7 @@ const FACTORY = {
   "ADBE Vector Filter - RC": () => new Group("Round Corners 1", "ADBE Vector Filter - RC", [new Prop("Radius", "ADBE Vector RoundCorner Radius", 10)]),
 };
 
+let layerIds = 1000;
 export class Layer extends Group {
   constructor(comp, name, { text = null, inPoint = 0, outPoint = 10 } = {}) {
     super(name, text !== null ? "ADBE Text Layer" : "ADBE AV Layer");
@@ -157,6 +158,7 @@ export class Layer extends Group {
       new Prop("Opacity", "ADBE Opacity", 100),
     ]));
     this.parentProperty = null;
+    this.id = ++layerIds;
   }
   get index() { return this.comp.layers.indexOf(this) + 1; }
   // in/out point đi theo startTime như trong AE

@@ -8,6 +8,7 @@ import { execFile, spawn } from "child_process";
 import { resolveCurve, bezierExpressionFn, EASING_NAMES } from "./easing.js";
 import { readNotes, writeNotes, notesPath, recipeDir, listRecipes, readRecipe, libraryDir, referencesDir, recipeSlug, knowledgeDir, dataDir } from "./userdata.js";
 import { analyzeRecipe, segmentCurve } from "./learn.js";
+import { sheetJsx } from "./sheet.js";
 import { analyzeFrames } from "./vision.js";
 import { CATEGORIES, DESIGN_FIELDS, SECTION, readStudies, studiedIndex, rebuildProfile, buildProfile, renderProfile, getSection, setSection, appendToSection, rulesTitle, readEditsLog, renderEdits, editsLogPath } from "./profile.js";
 
@@ -396,26 +397,7 @@ export function addProTools(def, { runJsx, workDir: WORK, dryRun, compArg, layer
   if (newComp && !${L(a.keepInProject)}) ids.push(c.id);
   if (newItem && !${L(a.keepInProject)}) ids.push(item.id);
   ${sheet ? `
-  // Contact sheet: lưới các bản footage, mỗi ô dời thời gian để hiện đúng frame cần xem, có nhãn thời gian
-  var W = ${a.maxSize ?? 1568}, n2 = times.length, portrait = item.height > item.width;
-  var cols = Math.min(n2, portrait ? 6 : 4), rows = Math.ceil(n2 / cols), gap = 4;
-  var cw = Math.floor((W - gap * (cols + 1)) / cols), ch = Math.round(cw * item.height / item.width), lab = Math.max(14, Math.round(cw / 14));
-  var H = rows * (ch + lab + gap) + gap;
-  var sh = app.project.items.addComp("__claude_sheet__", W, H % 2 ? H + 1 : H, 1, 1, fps);
-  sh.bgColor = [0.08, 0.08, 0.08];
-  for (var m = 0; m < n2; m++) {
-    var col = m % cols, row = Math.floor(m / cols), L1 = sh.layers.add(item);
-    L1.startTime = -times[m];
-    var sc = cw / item.width * 100;
-    L1.property("ADBE Transform Group").property("ADBE Scale").setValue([sc, sc]);
-    L1.property("ADBE Transform Group").property("ADBE Position").setValue([gap + col * (cw + gap) + cw / 2, gap + row * (ch + lab + gap) + lab + ch / 2]);
-    var tl = sh.layers.addText(Math.round(times[m] * 100) / 100 + "s · f" + Math.round(times[m] * fps));
-    var td = tl.property("ADBE Text Properties").property("ADBE Text Document"), dv = td.value;
-    dv.fontSize = lab * 0.8; dv.fillColor = [0.85, 0.85, 0.85]; dv.applyFill = true; dv.justification = ParagraphJustification.LEFT_JUSTIFY; td.setValue(dv);
-    tl.property("ADBE Transform Group").property("ADBE Position").setValue([gap + col * (cw + gap) + 2, gap + row * (ch + lab + gap) + lab * 0.8]);
-  }
-  var sf = new File(${L(WORK)} + "/${tag}-sheet.png");
-  sh.saveFrameToPng(0, sf);
+${sheetJsx({ file: `${WORK}/${tag}-sheet.png`, maxSize: a.maxSize })}
   ids.push(sh.id);
   out.push({ file: sf.fsName, times: times });` : `
   for (var q2 = 0; q2 < times.length; q2++) {

@@ -12,6 +12,7 @@ import { SHORT, PARAMS, GROUPS } from "./descriptions.js";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { addDesignTools } from "./tools-design.js";
 import { addKeyTools } from "./tools-keys.js";
+import { addReviewTools } from "./tools-review.js";
 import { addRefMotionTools } from "./tools-refmotion.js";
 import { addProTools, startAerenderJob, convertToGif } from "./tools-pro.js";
 import { addFigmaTools } from "./tools-figma.js";
@@ -31,7 +32,7 @@ export const READ_ONLY_TOOLS = new Set([
 const NOT_BATCHABLE = new Set([
   "ae_preview_frame", "ae_render", "ae_save_project", "ae_undo", "ae_batch", "ae_try_change", "ae_self_test",
   "ae_reference_frames", "ae_compare_reference", "ae_library_save", "ae_library_list", "ae_motion_notes", "ae_render_status", "ae_learn_animation", "ae_list_media", "ae_save_reference_study",
-  "ae_reference_scan", "ae_style_profile", "ae_snapshot_animation", "ae_learn_from_edits", "ae_figma_import", "ae_knowledge", "ae_notes_compact", "ae_reference_motion", "ae_apply_reference_motion", "ae_compare_motion", "ae_clean_keyframes",
+  "ae_reference_scan", "ae_style_profile", "ae_snapshot_animation", "ae_learn_from_edits", "ae_figma_import", "ae_knowledge", "ae_notes_compact", "ae_review", "ae_reference_motion", "ae_apply_reference_motion", "ae_compare_motion", "ae_clean_keyframes",
 ]);
 
 /** Lọc danh sách tool theo cấu hình: readOnly chỉ giữ tool đọc; allowRunJsx=false bỏ ae_run_jsx. */
@@ -697,6 +698,7 @@ export function createTools(ctx) {
   addFigmaTools(def, { runJsx, dryRun: ctx.dryRun });
   addDesignTools(def, { runJsx, compArg, layerArg, curveArg });
   addKeyTools(def, { runJsx, compArg });
+  addReviewTools(def, { runJsx, workDir: ctx.workDir, dryRun: ctx.dryRun, compArg });
   addRefMotionTools(def, { runJsx, workDir: ctx.workDir, dryRun: ctx.dryRun, compArg, layerArg });
 
   // 30. Script tuỳ ý

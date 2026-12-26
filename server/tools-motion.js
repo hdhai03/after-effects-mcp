@@ -49,6 +49,7 @@ Saving and learning (you CAN save; files in ~/Documents/AE Claude, shared by eve
 - "Remember…" about motion → ae_motion_notes append; a design/brand principle → ae_knowledge add; the user's own animation → ae_learn_animation; reusable moves → ae_library_save; check ae_library_list before building a common move.
 - Reference videos (study a folder, recreate or match a move): read ae_knowledge topic "reference" first and follow it. Web/YouTube links can't be opened: ask for local files.
 - SaaS / product / explainer work: read ae_knowledge saas or explainer (+ design), propose a short storyboard first, use ae_motion_pattern for UI moments.
+- Feedback, polish or "what could be added / other ideas" for a whole video: ae_review open first (it returns your saved notes and past ideas; images only of what changed), save notes after the first look, log ideas and mark rejected ones with the reason. For another round of ideas work from those notes: do not preview or describe the comp again, and change direction instead of rewording rejected ideas.
 - Figma link → ae_figma_import (ask which frame if it lists frames); report missing fonts.`;
 
 /**
