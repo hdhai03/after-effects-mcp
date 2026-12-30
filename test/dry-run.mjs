@@ -147,6 +147,7 @@ const calls = [
  ["ae_apply_reference_motion", { motionFile, element: "e1", layer: "Title", role: "in" }],
  ["ae_apply_reference_motion", { motionFile, element: "camera", layer: "Scene", timeScale: 1.1 }],
  ["ae_compare_motion", { motionFile }],
+ ["ae_open_link", { url: "https://www.pinterest.com/pin/1/" }],
  ["ae_review", {}],
  ["ae_notes_compact", {}],
  ["ae_notes_compact", { action: "apply", sections: [{ title: "Quy tắc của tôi", text: "- Tiêu đề vào 0.5s easeOutExpo" }], knowledge: [{ topic: "brand acme", text: "Màu #FF5500." }] }],

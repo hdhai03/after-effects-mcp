@@ -45,7 +45,7 @@ Mọi thay đổi Claude làm đều là một bước Undo (Cmd/Ctrl+Z).
 claude mcp add after-effects -- node "$(pwd)/server/index.js"
 ```
 
-## Tool (64)
+## Tool (65)
 | Nhóm | Tool |
 |---|---|
 | **Đọc** | `ae_get_project_info` · `ae_describe_comp` · `ae_get_selection` · `ae_get_layer_properties` · `ae_get_keyframes` |
@@ -65,6 +65,9 @@ Hai ô dưới khung chat đổi model và mức suy nghĩ (effort), áp dụng 
 
 ## Góp ý và gợi ý ý tưởng cho cả video
 Mở comp tổng rồi nhắn *"xem cả video và gợi ý nên thêm gì"*. Claude xem một lần, lưu nhận xét từng cảnh và các ý đã gợi ý (`ae_review`). Nhắn *"không ưng, cho ý khác"* thì Claude nghĩ tiếp từ nhận xét đã lưu, không xem lại; bạn sửa cảnh nào thì chỉ cảnh đó được xem lại. Vẫn nhớ khi mở chat mới. Muốn xem lại từ đầu: *"xem lại toàn bộ video từ đầu"*.
+
+## Xem ref từ link
+Dán link vào chat, ví dụ *"lấy màu và bố cục theo ref này: https://pin.it/…"*. Claude xem được ảnh xem trước mà trang công bố (Pinterest, Vimeo, YouTube…) hoặc link thẳng tới file ảnh/video, và lưu vào `~/Documents/AE Claude/references/links/`. Với link video thường chỉ thấy ảnh bìa: muốn học chuyển động thì lưu video về máy rồi kéo vào panel. Trang chặn (Behance, Dribbble, link cần đăng nhập): chụp màn hình rồi dán vào chat.
 
 ## Tiết kiệm token
 Mỗi lượt chat chỉ gửi kèm ~24 tool hay dùng (mô tả tiếng Anh ngắn); các tool khác Claude gọi qua `ae_call` khi cần. Phần gửi kèm mỗi lượt giảm từ ~80.000 xuống ~25.000 ký tự. Muốn gửi đủ mọi tool: ⚙ → **Gửi đủ mọi tool** (panel) hoặc tuỳ chọn *Gửi đủ mọi tool cho Claude* (Claude Desktop). Ghi chú dài dần thì bấm ⚙ → **🗜 Tổng hợp ghi chú**: Claude gộp ý trùng, viết gọn, cho bạn duyệt rồi mới lưu (bản cũ được sao lưu trong `~/Documents/AE Claude/backups/`).

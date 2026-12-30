@@ -65,6 +65,7 @@ export const GROUPS = {
   learn: {
     title: "reference videos, library, learning",
     tools: {
+      ae_open_link: "look at a web reference the user linked (Pinterest, Vimeo, YouTube cover, image/video URL); saves it locally",
       ae_list_media: "list videos in a folder (studied or not)",
       ae_reference_scan: "measure cuts & motion segments of a video",
       ae_reference_frames: "contact sheet / frames of a video",
